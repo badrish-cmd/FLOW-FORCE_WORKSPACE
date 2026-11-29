@@ -514,9 +514,18 @@ def _run_zoho_output(rev):
                 )
                 break
             except zoho.ZohoError as e:
-                # someone used this number at the same moment -> take the next one
-                if manual and attempt < 2 and any(w in str(e).lower() for w in ("already", "exists", "duplicate")):
-                    estimate_number = zoho.next_manual_number()
+                clash = any(w in str(e).lower() for w in ("already", "exists", "duplicate"))
+                if clash and rev.number == 0 and attempt < 2:
+                    if manual:
+                        # someone used this number at the same moment -> take the next one
+                        estimate_number = zoho.next_manual_number() or zoho.number_after_clash(str(e))
+                    else:
+                        # Zoho auto numbering is behind (number already used) -> take the next free number ourselves
+                        estimate_number = zoho.number_after_clash(str(e)) or estimate_number
+                        if not estimate_number:
+                            raise
+                        manual = True
+                        logger.warning("Zoho auto number clash for %s: %s -> using %s", q, e, estimate_number)
                     continue
                 raise
         est_id = res[0]

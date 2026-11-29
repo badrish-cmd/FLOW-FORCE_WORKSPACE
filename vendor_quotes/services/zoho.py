@@ -579,12 +579,28 @@ def estimate_url(estimate_id, company=None):
     return f"https://books.zoho.com/app/{org_id(company)}#/quotes/{estimate_id}"
 
 
-def next_manual_number(year=None):
+def number_after_clash(error_text, year=None):
+    """Zoho auto numbering gave a number that already exists (its series is behind, e.g. someone typed a number
+    by hand). Read the number from the error ("Quote FFI_26000296 already exists") and return the next free one:
+    highest existing <prefix>_<yy>nnnnnn in Zoho + 1. None if the error has no number in it."""
+    import re
+    m = re.search(r"\b([A-Za-z]+)_(\d{2})(\d+)\b", error_text or "")
+    if not m:
+        return None
+    prefix, clash = m.group(1).upper(), int(m.group(3))
+    nxt = next_manual_number(year=year, prefix=prefix)
+    found = re.match(rf"^{prefix}_\d{{2}}(\d+)$", nxt or "")
+    if found and int(found.group(1)) <= clash:     # never go back below the clashing number
+        nxt = f"{prefix}_{m.group(2)}{clash + 1:0{len(m.group(3))}d}"
+    return nxt
+
+
+def next_manual_number(year=None, prefix=None):
     """Next quotation number for a company without Zoho auto numbering, e.g. FFE_26000082.
     Highest FFE_<yy>nnnnnn in Zoho (revisions R1.. ignored) + 1; a new year starts at FFE_<yy>000001."""
     import re
     from ..company import current
-    prefix = MANUAL_NUMBER_PREFIX.get(current())
+    prefix = prefix or MANUAL_NUMBER_PREFIX.get(current())
     if not prefix:
         return None
     yy = (year or timezone.localdate().year) % 100

@@ -2026,6 +2026,37 @@ class FFECompanyTests(TestCase):
         self.assertEqual((seen["company"], seen["org"], seen["estimate_number"]), ("FFI", "741367552", None))
         self.assertEqual(rev.zoho_estimate_number, "FFI_26000300")
 
+    def test_ffi_auto_number_clash_takes_next_free_number(self):
+        """Zoho auto numbering is behind (FFI_26000296 already used) -> retry with the next free number."""
+        from unittest import mock
+        _, rev = self._approved("FFI")
+        sent = []
+
+        def fake_create(**kw):
+            sent.append(kw.get("estimate_number"))
+            if kw.get("estimate_number") is None:
+                raise zoho.ZohoError("Quote FFI_26000296 already exists")
+            return ("est1", kw["estimate_number"])
+
+        def fake_api(method, path, params=None, payload=None):
+            self.assertEqual(params["estimate_number_startswith"], "FFI_26")
+            return {"estimates": [{"estimate_number": "FFI_26000296"}, {"estimate_number": "FFI_26000297"},
+                                  {"estimate_number": "FFI_26000290R2"}], "page_context": {"has_more_page": False}}
+        with mock.patch.object(zoho, "resolve_customer", return_value="c1"), \
+                mock.patch.object(zoho, "create_draft_estimate", side_effect=fake_create), \
+                mock.patch.object(zoho, "api", side_effect=fake_api):
+            workflow.run_zoho_output(rev)
+        rev.refresh_from_db()
+        self.assertEqual(sent, [None, "FFI_26000298"])
+        self.assertEqual(rev.zoho_estimate_number, "FFI_26000298")
+        self.assertEqual(rev.zoho_status, QuoteRevision.OUTPUT_DONE)
+
+    def test_number_after_clash_never_goes_below_clash(self):
+        from unittest import mock
+        with mock.patch.object(zoho, "api", return_value={"estimates": [], "page_context": {}}):
+            self.assertEqual(zoho.number_after_clash("Quote FFI_26000296 already exists", year=2026), "FFI_26000297")
+        self.assertIsNone(zoho.number_after_clash("Something else went wrong"))
+
     def test_ffe_revision_uses_original_number(self):
         q, rev = self._approved("FFE")
         QuoteRevision.objects.filter(pk=rev.pk).update(zoho_estimate_number="FFE_26000081", zoho_estimate_id="e0")
