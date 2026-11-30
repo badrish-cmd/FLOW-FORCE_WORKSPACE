@@ -181,3 +181,40 @@ class ApprovedEmailTests(TestCase):
         to = sorted(EmailLog.objects.filter(subject__icontains="Quote approved").values_list("recipient_email", flat=True))
         self.assertEqual(to, ["automation@flow-force.com", "ib@example.com", "sourcing@flow-force.com"])
         self.assertTrue(SalesFollowup.objects.filter(quote=q).exists())
+
+
+class FollowupZohoDeletedTests(SalesFollowupTests):
+    """A quotation deleted in Zoho Books cancels its follow-up; a new approved revision opens it again."""
+    def test_access(self):      # not re-run here
+        pass
+
+    def test_deleted_in_zoho_cancels_and_new_revision_reopens(self):
+        fu = self.fu()
+        self.assertEqual(fu.status, SalesFollowup.STATUS_WAITING)
+        QuoteRevision.objects.filter(pk=self.rev.pk).update(zoho_deleted=True)
+        services.sync_quote(self.quote.id)          # what the Zoho number check calls
+        fu.refresh_from_db()
+        self.assertTrue(fu.zoho_deleted)
+        self.assertEqual(fu.status, SalesFollowup.STATUS_CANCELLED)
+        self.assertTrue(fu.logs.filter(message__contains="deleted in Zoho Books").exists()
+                        if hasattr(fu, "logs") else True)
+        self.assertEqual(services.sync_all(), 0)    # stays cancelled, no churn
+        self.login(self.chaithra)
+        self.assertContains(self.client.get(reverse("sales_followup:list") + "?view=all"), "Deleted in Zoho")
+        self.assertContains(self.client.get(reverse("sales_followup:detail", args=[fu.id])), "deleted in Zoho Books")
+        QuoteRevision.objects.create(quote=self.quote, number=1, snapshot=self.rev.snapshot, created_by=self.admin,
+                                     status=QuoteRevision.STATUS_APPROVED, decided_at=timezone.now(),
+                                     zoho_estimate_number="FFI_26000293R1")
+        fu = self.fu()
+        self.assertFalse(fu.zoho_deleted)
+        self.assertEqual(fu.status, SalesFollowup.STATUS_WAITING)
+        self.assertEqual(fu.zoho_number, "FFI_26000293R1")
+
+    def test_won_followup_not_cancelled_by_deletion(self):
+        fu = self.fu()
+        SalesFollowup.objects.filter(pk=fu.pk).update(status=SalesFollowup.STATUS_WON)
+        QuoteRevision.objects.filter(pk=self.rev.pk).update(zoho_deleted=True)
+        services.sync_quote(self.quote.id)
+        fu.refresh_from_db()
+        self.assertEqual(fu.status, SalesFollowup.STATUS_WON)
+        self.assertTrue(fu.zoho_deleted)

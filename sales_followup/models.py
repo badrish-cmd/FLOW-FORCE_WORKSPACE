@@ -41,7 +41,7 @@ class SalesFollowup(models.Model):
         (STATUS_REVIEWING, "Customer reviewing"),
         (STATUS_WON, "PO received / Won"),
         (STATUS_LOST, "Lost"),
-        (STATUS_CANCELLED, "Cancelled (quote voided)"),
+        (STATUS_CANCELLED, "Cancelled (quote voided / deleted in Zoho)"),
     ]
     ENTRY_STATUSES = STATUS_CHOICES[:5]
     CLOSED = (STATUS_WON, STATUS_LOST, STATUS_CANCELLED)
@@ -53,6 +53,7 @@ class SalesFollowup(models.Model):
     vendor_name = models.CharField(max_length=200, blank=True)
     revision_label = models.CharField(max_length=20, blank=True)
     zoho_number = models.CharField(max_length=60, blank=True)
+    zoho_deleted = models.BooleanField(default=False, help_text="The quotation was deleted in Zoho Books")
     approved_at = models.DateTimeField(null=True, blank=True)
 
 

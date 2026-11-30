@@ -92,14 +92,26 @@ def _apply(quote, revs):
     fu.revision_label = rev.label
     fu.zoho_number = rev.zoho_estimate_number or fu.zoho_number
     fu.approved_at = rev.decided_at or rev.updated_at
-    if approved:
+    was_deleted = fu.zoho_deleted
+    fu.zoho_deleted = bool(approved and approved.zoho_deleted)
+    note = ""
+    if approved and fu.zoho_deleted:
+        if fu.status not in SalesFollowup.CLOSED or fu.status == SalesFollowup.STATUS_CANCELLED:
+            if fu.status != SalesFollowup.STATUS_CANCELLED:
+                note = f"Quotation {fu.zoho_number} was deleted in Zoho Books - follow-up cancelled"
+            fu.status = SalesFollowup.STATUS_CANCELLED
+    elif approved:
         if fu.status == SalesFollowup.STATUS_CANCELLED:
-            fu.status = SalesFollowup.STATUS_WAITING          # voided, then revised and approved again
+            fu.status = SalesFollowup.STATUS_WAITING          # voided / deleted, then revised and approved again
+            if was_deleted:
+                note = f"New quotation {fu.zoho_number} - follow-up open again"
         if created and not fu.next_followup_date:
             fu.next_followup_date = timezone.localtime(fu.approved_at).date() + timedelta(days=1)
     else:
         fu.status = SalesFollowup.STATUS_CANCELLED
     fu.save()
+    if note:
+        log(fu, note, None)
     return fu
 
 
@@ -116,7 +128,7 @@ def sync_all():
     from django.db.models import Prefetch
     from vendor_quotes.models import QuoteRevision, VendorQuote
     revs = QuoteRevision.objects.order_by("-number").only(
-        "id", "quote_id", "number", "status", "decided_at", "updated_at", "zoho_estimate_number")
+        "id", "quote_id", "number", "status", "decided_at", "updated_at", "zoho_estimate_number", "zoho_deleted")
     quotes = (VendorQuote.objects.filter(revisions__status__in=[QuoteRevision.STATUS_APPROVED, QuoteRevision.STATUS_VOID])
               .distinct().select_related("enquiry", "vendor").prefetch_related(Prefetch("revisions", queryset=revs)))
     existing = {f.quote_id: f for f in SalesFollowup.objects.all()}
@@ -132,7 +144,8 @@ def sync_all():
             same = (fu.revision_id == (want_rev.id if want_rev else None)
                     and fu.zoho_number == (want_rev.zoho_estimate_number or fu.zoho_number)
                     and fu.enquiry_no == q.enquiry.number and fu.customer_name == q.enquiry.customer_name
-                    and (fu.status == SalesFollowup.STATUS_CANCELLED) == want_status_cancel)
+                    and fu.zoho_deleted == bool(approved and approved.zoho_deleted)
+                    and (fu.status == SalesFollowup.STATUS_CANCELLED) == (want_status_cancel or fu.zoho_deleted))
             if same:
                 continue
         _apply(q, rs)
