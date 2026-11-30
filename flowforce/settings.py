@@ -397,10 +397,6 @@ CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_TIMEZONE = 'Asia/Kolkata'
 CELERY_BEAT_SCHEDULE = {
-    'vendor-quotes-zoho-number-sync': {
-        'task': 'vendor_quotes.tasks.sync_zoho_numbers',
-        'schedule': crontab(minute=20),  # every hour
-    },
     'send-daily-alert-mails': {
         'task': 'tasks.tasks.send_daily_alert_mails',
         'schedule': crontab(hour=9, minute=0),  # 09:00 AM daily (IST)

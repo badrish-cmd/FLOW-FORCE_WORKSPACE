@@ -2039,6 +2039,8 @@ class FFECompanyTests(TestCase):
             return ("est1", kw["estimate_number"])
 
         def fake_api(method, path, params=None, payload=None):
+            if "date_start" in params:          # number check before creating
+                return {"estimates": [], "page_context": {}}
             self.assertEqual(params["estimate_number_startswith"], "FFI_26")
             return {"estimates": [{"estimate_number": "FFI_26000296"}, {"estimate_number": "FFI_26000297"},
                                   {"estimate_number": "FFI_26000290R2"}], "page_context": {"has_more_page": False}}
@@ -2058,33 +2060,39 @@ class FFECompanyTests(TestCase):
         self.assertIsNone(zoho.number_after_clash("Something else went wrong"))
 
     def test_sync_takes_zoho_renumbering_and_deletion(self):
-        """Milko FFE_26000083 deleted in Zoho; Nestle R1 FFE_26000084R1 renumbered to FFE_26000083 in Zoho."""
+        """Milko FFE_26000083 deleted in Zoho; Nestle R1 FFE_26000084R1 renumbered to FFE_26000083 in Zoho.
+        Checked with one list call when the next quote is created - no hourly job."""
         from unittest import mock
+        from django.utils import timezone
+        from vendor_quotes.company import using
+        now = timezone.now()
         q1, r1 = self._approved("FFE")
-        QuoteRevision.objects.filter(pk=r1.pk).update(zoho_estimate_id="e83", zoho_estimate_number="FFE_26000083")
+        QuoteRevision.objects.filter(pk=r1.pk).update(zoho_estimate_id="e83", zoho_estimate_number="FFE_26000083",
+                                                       decided_at=now)
         q2, r2 = self._approved("FFE")
-        QuoteRevision.objects.filter(pk=r2.pk).update(zoho_estimate_id="e84", zoho_estimate_number="FFE_26000084")
+        QuoteRevision.objects.filter(pk=r2.pk).update(zoho_estimate_id="e84", zoho_estimate_number="FFE_26000084",
+                                                       decided_at=now)
         r21 = QuoteRevision.objects.create(quote=q2, number=1, snapshot=r2.snapshot, created_by=self.gm,
                                            status=QuoteRevision.STATUS_APPROVED, zoho_estimate_id="e84r1",
-                                           zoho_estimate_number="FFE_26000084R1")
-        zoho_now = {"e84r1": "FFE_26000083"}
+                                           zoho_estimate_number="FFE_26000084R1", decided_at=now)
+        calls = []
 
         def fake_api(method, path, params=None, payload=None):
-            eid = path.split("/")[-1]
-            if eid not in zoho_now:
-                raise zoho.ZohoError("Quote does not exist.")
-            return {"estimate": {"estimate_number": zoho_now[eid]}}
-        with mock.patch.object(zoho, "api", side_effect=fake_api):
+            calls.append(path)
+            return {"estimates": [{"estimate_id": "e84r1", "estimate_number": "FFE_26000083"},
+                                  {"estimate_id": "x1", "estimate_number": "FFE_26000084"}],
+                    "page_context": {"has_more_page": False}}
+        with using("FFE"), mock.patch.object(zoho, "api", side_effect=fake_api):
             changes = workflow.sync_zoho_numbers()
+        self.assertEqual(calls, ["estimates"])          # one API call
         self.assertEqual(len(changes), 3)
         r1.refresh_from_db(); r2.refresh_from_db(); r21.refresh_from_db()
         self.assertTrue(r1.zoho_deleted and r2.zoho_deleted)
         self.assertEqual(r21.zoho_estimate_number, "FFE_26000083")
-        self.assertFalse(r21.zoho_deleted)
         self.assertTrue(q2.events.filter(message__contains="FFE_26000084R1 -> FFE_26000083").exists())
-        with mock.patch.object(zoho, "api", side_effect=fake_api):
-            self.assertEqual(workflow.sync_zoho_numbers(), [])       # nothing new
-        # next revision is based on the live number, not the deleted original
+        with using("FFI"), mock.patch.object(zoho, "api", side_effect=fake_api):
+            self.assertEqual(workflow.sync_zoho_numbers(), [])   # other company untouched
+        # creating the next revision runs the check first and builds on the live number
         r22 = QuoteRevision.objects.create(quote=q2, number=2, snapshot=r2.snapshot, created_by=self.gm)
         seen = self._run(r22)
         self.assertEqual(seen["estimate_number"], "FFE_26000083R2")

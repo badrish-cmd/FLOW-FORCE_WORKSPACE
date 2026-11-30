@@ -201,17 +201,6 @@ def resolve_customer(enquiry):
     raise ZohoError(f"{len(pick)} Zoho customers match '{enquiry.customer_name}'. Pick the right one on the enquiry page.")
 
 
-def estimate_number_of(estimate_id):
-    """Current number of a quotation in Zoho, or None if it was deleted there."""
-    try:
-        data = api("GET", f"estimates/{estimate_id}")
-    except ZohoError as e:
-        if "does not exist" in str(e).lower() or "not found" in str(e).lower():
-            return None
-        raise
-    return ((data.get("estimate") or {}).get("estimate_number") or "").strip() or None
-
-
 def revision_number_for(base_number, revision_no):
     """26000231 -> 26000231R1; FFI_26000278R1 -> FFI_26000278R2 (always from the original number)."""
     base = base_number

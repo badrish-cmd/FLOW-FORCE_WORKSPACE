@@ -477,6 +477,10 @@ def _run_zoho_output(rev):
         if not lines:
             raise zoho.ZohoError(problems[0] if problems else "No priced lines found.")
         estimate_number = None
+        try:    # pick up numbers changed / drafts deleted in Zoho since the last quote
+            sync_zoho_numbers()
+        except Exception as e:
+            logger.warning("Zoho number check before creating a draft failed: %s", e)
         if rev.number > 0:
             # base = the original's number; if it was deleted / renumbered in Zoho, the latest live one
             original = q.revisions.filter(number=0).first()
@@ -1197,38 +1201,43 @@ def bulk_delete_master_sheets(vendor, sheet_ids, user):
 
 
 
-def sync_zoho_numbers(revisions=None, max_age_minutes=0):
-    """Read the quotation numbers back from Zoho Books. If someone renumbered a draft in Zoho, the workspace
-    takes the new number; if it was deleted there, the revision is marked 'Deleted in Zoho'."""
+
+def sync_zoho_numbers(days=60):
+    """Read quotation numbers back from Zoho Books for the current company (run just before a new draft is
+    created - 1 or 2 API calls). A draft renumbered in Zoho takes the new number; one deleted there is marked
+    'Deleted in Zoho'."""
     from datetime import timedelta
-    from django.db.models import Q
     from django.utils import timezone
     from .. import company as company_ctx
-    qs = revisions if revisions is not None else QuoteRevision.objects.all()
-    qs = qs.exclude(zoho_estimate_id="").filter(zoho_deleted=False).select_related("quote__enquiry")
-    if max_age_minutes:
-        cutoff = timezone.now() - timedelta(minutes=max_age_minutes)
-        qs = qs.filter(Q(zoho_checked_at__isnull=True) | Q(zoho_checked_at__lt=cutoff))
+    company = company_ctx.current()
+    since = timezone.localdate() - timedelta(days=days)
+    live, page = {}, 1
+    while page <= 5:
+        data = zoho.api("GET", "estimates", {"date_start": since.isoformat(), "per_page": 200, "page": page})
+        for est in data.get("estimates") or []:
+            live[str(est.get("estimate_id"))] = (est.get("estimate_number") or "").strip()
+        if not (data.get("page_context") or {}).get("has_more_page"):
+            break
+        page += 1
+    else:
+        return []     # too many to be sure what was deleted - only renumbering is not checked either
+    # only drafts made well inside the window (Zoho's date filter is the quotation date)
+    revs = (QuoteRevision.objects.filter(quote__enquiry__company=company, zoho_deleted=False,
+                                         decided_at__gte=timezone.now() - timedelta(days=days - 2))
+            .exclude(zoho_estimate_id="").select_related("quote__enquiry", "quote__vendor"))
     changes = []
-    for rev in qs:
-        q = rev.quote
-        try:
-            with company_ctx.using(q.enquiry.company):
-                number = zoho.estimate_number_of(rev.zoho_estimate_id)
-        except zoho.ZohoNotConnected:
-            continue
-        except Exception as e:
-            logger.warning("Zoho number check failed for revision %s: %s", rev.id, e)
-            continue
-        old = rev.zoho_estimate_number
-        rev.zoho_checked_at = timezone.now()
+    now = timezone.now()
+    for rev in revs:
+        q, old = rev.quote, rev.zoho_estimate_number
+        number = live.get(str(rev.zoho_estimate_id))
+        rev.zoho_checked_at = now
         fields = ["zoho_checked_at"]
         if number is None:
             rev.zoho_deleted = True
             fields.append("zoho_deleted")
             event(q, "zoho_deleted", f"Quotation {old} was deleted in Zoho Books", None, rev)
             changes.append((rev, old, None))
-        elif number != old:
+        elif number and number != old:
             rev.zoho_estimate_number = number
             fields.append("zoho_estimate_number")
             event(q, "zoho_renumbered", f"Quotation number changed in Zoho Books: {old} -> {number}", None, rev)
