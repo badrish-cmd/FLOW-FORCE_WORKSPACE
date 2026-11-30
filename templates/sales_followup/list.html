@@ -38,7 +38,7 @@
                 <tr class="cursor-pointer hover:bg-slate-50" onclick="location.href='{% url 'sales_followup:detail' f.id %}'">
                     <td class="px-4 py-3"><div class="font-semibold {% if f.zoho_deleted %}text-red-600 line-through{% else %}text-slate-900{% endif %}">{{ f.zoho_number|default:"(Zoho no. pending)" }}</div>{% if f.zoho_deleted %} <span class="rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700">Deleted in Zoho</span>{% endif %}<div class="text-xs text-slate-400">{{ f.revision_label }}</div></td>
                     <td class="px-4 py-3"><div class="font-semibold text-slate-800">{{ f.enquiry_no }}</div><div class="text-xs text-slate-500">{{ f.customer_name }}</div></td>
-                    <td class="px-4 py-3">{% include 'sales_followup/_status.html' with status=f.status %}</td>
+                    <td class="px-4 py-3">{% include 'sales_followup/_status.html' with status=f.status deleted=f.zoho_deleted %}</td>
                     <td class="px-4 py-3 text-xs text-slate-500">{{ f.approved_at|date:"M j, Y" }}</td>
                     <td class="px-4 py-3 text-xs text-slate-500">{% if f.last_followup_date %}{{ f.last_followup_date|date:"M j, Y" }} <span class="text-slate-400">({{ f.followup_count }})</span>{% else %}<span class="text-amber-600">None yet</span>{% endif %}</td>
                     <td class="px-4 py-3 text-xs">
