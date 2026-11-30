@@ -105,3 +105,10 @@ def read_vendor_quote_with_ai(quote_id, user_id):
         quote.save(update_fields=["ai_status", "ai_error", "updated_at"])
         workflow.event(quote, "ai_failed", f"Failed applying AI lines: {e}", user, rev)
 
+
+
+@shared_task
+def sync_zoho_numbers():
+    """Hourly: take quotation numbers renumbered in Zoho Books, mark drafts deleted there."""
+    from .services import workflow
+    return len(workflow.sync_zoho_numbers())

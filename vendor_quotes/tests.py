@@ -2057,6 +2057,38 @@ class FFECompanyTests(TestCase):
             self.assertEqual(zoho.number_after_clash("Quote FFI_26000296 already exists", year=2026), "FFI_26000297")
         self.assertIsNone(zoho.number_after_clash("Something else went wrong"))
 
+    def test_sync_takes_zoho_renumbering_and_deletion(self):
+        """Milko FFE_26000083 deleted in Zoho; Nestle R1 FFE_26000084R1 renumbered to FFE_26000083 in Zoho."""
+        from unittest import mock
+        q1, r1 = self._approved("FFE")
+        QuoteRevision.objects.filter(pk=r1.pk).update(zoho_estimate_id="e83", zoho_estimate_number="FFE_26000083")
+        q2, r2 = self._approved("FFE")
+        QuoteRevision.objects.filter(pk=r2.pk).update(zoho_estimate_id="e84", zoho_estimate_number="FFE_26000084")
+        r21 = QuoteRevision.objects.create(quote=q2, number=1, snapshot=r2.snapshot, created_by=self.gm,
+                                           status=QuoteRevision.STATUS_APPROVED, zoho_estimate_id="e84r1",
+                                           zoho_estimate_number="FFE_26000084R1")
+        zoho_now = {"e84r1": "FFE_26000083"}
+
+        def fake_api(method, path, params=None, payload=None):
+            eid = path.split("/")[-1]
+            if eid not in zoho_now:
+                raise zoho.ZohoError("Quote does not exist.")
+            return {"estimate": {"estimate_number": zoho_now[eid]}}
+        with mock.patch.object(zoho, "api", side_effect=fake_api):
+            changes = workflow.sync_zoho_numbers()
+        self.assertEqual(len(changes), 3)
+        r1.refresh_from_db(); r2.refresh_from_db(); r21.refresh_from_db()
+        self.assertTrue(r1.zoho_deleted and r2.zoho_deleted)
+        self.assertEqual(r21.zoho_estimate_number, "FFE_26000083")
+        self.assertFalse(r21.zoho_deleted)
+        self.assertTrue(q2.events.filter(message__contains="FFE_26000084R1 -> FFE_26000083").exists())
+        with mock.patch.object(zoho, "api", side_effect=fake_api):
+            self.assertEqual(workflow.sync_zoho_numbers(), [])       # nothing new
+        # next revision is based on the live number, not the deleted original
+        r22 = QuoteRevision.objects.create(quote=q2, number=2, snapshot=r2.snapshot, created_by=self.gm)
+        seen = self._run(r22)
+        self.assertEqual(seen["estimate_number"], "FFE_26000083R2")
+
     def test_ffe_revision_uses_original_number(self):
         q, rev = self._approved("FFE")
         QuoteRevision.objects.filter(pk=rev.pk).update(zoho_estimate_number="FFE_26000081", zoho_estimate_id="e0")

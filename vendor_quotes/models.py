@@ -218,6 +218,8 @@ class QuoteRevision(models.Model):
     zoho_estimate_id = models.CharField(max_length=50, blank=True)
     zoho_estimate_number = models.CharField(max_length=60, blank=True)
     zoho_error = models.TextField(blank=True)
+    zoho_deleted = models.BooleanField(default=False, help_text="The draft was deleted in Zoho Books")
+    zoho_checked_at = models.DateTimeField(null=True, blank=True)
 
     # Quotation details for Zoho draft quotation
     quote_subject = models.CharField(max_length=255, blank=True)

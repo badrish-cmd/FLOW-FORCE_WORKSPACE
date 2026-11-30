@@ -69,7 +69,7 @@
                     <td class="px-4 py-3 text-slate-700">{{ row.quote.vendor.name }}<div class="text-xs text-slate-400">{{ row.quote.vendor_quote_no }}</div></td>
                     <td class="px-4 py-3 text-slate-600">{{ row.rev.label }}</td>
                     <td class="px-4 py-3">{% include 'vendor_quotes/_status.html' with status=row.rev.status %}</td>
-                    <td class="px-4 py-3 text-slate-700">{{ row.rev.zoho_estimate_number|default:"—" }}</td>
+                    <td class="px-4 py-3 text-slate-700">{% if row.rev.zoho_deleted %}<span class="text-red-600 line-through">{{ row.rev.zoho_estimate_number }}</span><div class="text-[11px] font-semibold text-red-600">Deleted in Zoho</div>{% else %}{{ row.rev.zoho_estimate_number|default:"—" }}{% endif %}</td>
                     <td class="px-4 py-3 text-xs text-slate-500">{{ row.rev.updated_at|date:"M j, Y H:i" }}</td>
                     <td class="whitespace-nowrap px-4 py-3 text-right" onclick="event.stopPropagation()">
                         {% if row.can_change %}

@@ -166,6 +166,10 @@ def quote_detail(request, pk):
         raise Http404
     wanted = request.GET.get("rev")
     rev = next((r for r in revisions if str(r.number) == wanted), revisions[-1])
+    # numbers changed / drafts deleted in Zoho Books show up here (checked at most every 10 minutes)
+    if workflow.sync_zoho_numbers(quote.revisions.all(), max_age_minutes=10):
+        revisions = list(quote.revisions.select_related("created_by", "decided_by").order_by("number"))
+        rev = next((r for r in revisions if str(r.number) == wanted), revisions[-1])
     workflow.repair_revision(rev, request.user)     # Import Duty formula back if it was typed over
     lines, problems = extract_lines(rev.snapshot)
     total = sum(ln["qty"] * ln["rate"] for ln in lines)

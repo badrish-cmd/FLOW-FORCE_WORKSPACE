@@ -478,8 +478,13 @@ def _run_zoho_output(rev):
             raise zoho.ZohoError(problems[0] if problems else "No priced lines found.")
         estimate_number = None
         if rev.number > 0:
+            # base = the original's number; if it was deleted / renumbered in Zoho, the latest live one
             original = q.revisions.filter(number=0).first()
-            base = original.zoho_estimate_number if original else ""
+            base = original.zoho_estimate_number if original and not original.zoho_deleted else ""
+            if not base:
+                live = (q.revisions.filter(number__lt=rev.number, zoho_deleted=False).exclude(zoho_estimate_number="")
+                        .order_by("-number").first())
+                base = live.zoho_estimate_number if live else ""
             if not base:
                 raise zoho.ZohoError("The original quotation has no Zoho number yet - create it first, then retry this revision.")
             estimate_number = zoho.revision_number_for(base, rev.number)
@@ -1189,3 +1194,52 @@ def bulk_delete_master_sheets(vendor, sheet_ids, user):
 
     sheets.delete()
     return count
+
+
+
+def sync_zoho_numbers(revisions=None, max_age_minutes=0):
+    """Read the quotation numbers back from Zoho Books. If someone renumbered a draft in Zoho, the workspace
+    takes the new number; if it was deleted there, the revision is marked 'Deleted in Zoho'."""
+    from datetime import timedelta
+    from django.db.models import Q
+    from django.utils import timezone
+    from .. import company as company_ctx
+    qs = revisions if revisions is not None else QuoteRevision.objects.all()
+    qs = qs.exclude(zoho_estimate_id="").filter(zoho_deleted=False).select_related("quote__enquiry")
+    if max_age_minutes:
+        cutoff = timezone.now() - timedelta(minutes=max_age_minutes)
+        qs = qs.filter(Q(zoho_checked_at__isnull=True) | Q(zoho_checked_at__lt=cutoff))
+    changes = []
+    for rev in qs:
+        q = rev.quote
+        try:
+            with company_ctx.using(q.enquiry.company):
+                number = zoho.estimate_number_of(rev.zoho_estimate_id)
+        except zoho.ZohoNotConnected:
+            continue
+        except Exception as e:
+            logger.warning("Zoho number check failed for revision %s: %s", rev.id, e)
+            continue
+        old = rev.zoho_estimate_number
+        rev.zoho_checked_at = timezone.now()
+        fields = ["zoho_checked_at"]
+        if number is None:
+            rev.zoho_deleted = True
+            fields.append("zoho_deleted")
+            event(q, "zoho_deleted", f"Quotation {old} was deleted in Zoho Books", None, rev)
+            changes.append((rev, old, None))
+        elif number != old:
+            rev.zoho_estimate_number = number
+            fields.append("zoho_estimate_number")
+            event(q, "zoho_renumbered", f"Quotation number changed in Zoho Books: {old} -> {number}", None, rev)
+            MasterSheet.objects.filter(vendor=q.vendor, sheet_name=rev.master_sheet_name, quotation_no=old) \
+                .update(quotation_no=number)
+            changes.append((rev, old, number))
+        rev.save(update_fields=fields)
+        if len(fields) > 1:
+            try:
+                from sales_followup.services import sync_quote
+                sync_quote(q.id)
+            except Exception:
+                logger.exception("follow-up sync failed for quote %s", q.id)
+    return changes
