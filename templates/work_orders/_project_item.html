@@ -9,7 +9,7 @@
             {% if it.added_after_issue %}<span class="ml-1 rounded bg-indigo-50 px-1 text-[10px] text-indigo-700">added later</span>{% endif %}
         </span>
         {% if it.assigned_to %}<span class="rounded-full bg-blue-50 px-2 text-[11px] font-semibold text-blue-800"><i class="fas fa-user mr-1 text-[9px]"></i>{{ it.assigned_to.full_name|default:it.assigned_to.email }}</span>{% endif %}
-        {% if it.target_date %}<span class="text-[11px] {% if it.is_overdue %}font-semibold text-red-600{% else %}text-slate-500{% endif %}">{{ it.target_date|date:"d/m" }}</span>{% elif it.is_overdue %}<span class="text-[11px] font-semibold text-red-600">overdue</span>{% endif %}
+        {% if it.start_date or it.target_date %}<span class="text-[11px] {% if it.is_overdue %}font-semibold text-red-600{% else %}text-slate-500{% endif %}">{{ it.start_date|date:"d/m"|default:"" }}{% if it.start_date %} → {% endif %}{{ it.target_date|date:"d/m"|default:"" }}</span>{% elif it.is_overdue %}<span class="text-[11px] font-semibold text-red-600">overdue</span>{% endif %}
         {% if it.can_tick %}
             {% if it.kind == 'TASK' and not it.file_required %}
             <form method="post" action="{% url 'work_orders:item_tick' wo.id it.id %}">{% csrf_token %}<input type="hidden" name="dept" value="{{ dp.id }}"><button class="btn-s bg-emerald-600 text-white" title="Mark done"><i class="fas fa-check"></i> Done</button></form>
@@ -43,7 +43,8 @@
         <input type="hidden" name="dept" value="{{ dp.id }}">
         <input name="text" value="{{ it.text }}" class="inp min-w-[200px] flex-1">
         <select name="assigned_to" class="inp"><option value="">Whole team</option>{% for e in employees %}<option value="{{ e.id }}" {% if e.id == it.assigned_to_id %}selected{% endif %}>{{ e.full_name|default:e.email }}</option>{% endfor %}</select>
-        <input type="date" name="target_date" value="{{ it.target_date|date:'Y-m-d' }}" class="inp">
+        <label class="text-xs text-slate-500">Start <input type="date" name="start_date" value="{{ it.start_date|date:'Y-m-d' }}" class="inp"></label>
+        <label class="text-xs text-slate-500">End <input type="date" name="target_date" value="{{ it.target_date|date:'Y-m-d' }}" class="inp"></label>
         {% if it.kind == 'CHECK' %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="file_required" value="1" {% if it.file_required %}checked{% endif %}>File required</label>{% endif %}
         <button class="btn-s bg-slate-800 text-white">Save</button>
         <button name="delete" value="1" class="btn-s border border-red-200 text-red-600" onclick="return confirm('Remove this item?')">Remove</button>

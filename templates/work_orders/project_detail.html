@@ -61,7 +61,6 @@
             <div><dt class="text-xs text-slate-500">Enquiry No.</dt><dd class="whitespace-pre-wrap">{{ wo.enquiry_no|default:"—" }}</dd></div>
             <div><dt class="text-xs text-slate-500">Quotation No.</dt><dd class="whitespace-pre-wrap">{{ wo.quotation_no|default:"—" }}</dd></div>
             <div><dt class="text-xs text-slate-500">Sales Order</dt><dd>{{ wo.sales_order_no|default:"—" }}</dd></div>
-            <div><dt class="text-xs text-slate-500">Customer contact</dt><dd>{{ wo.customer_contact|default:"—" }}</dd></div>
             <div><dt class="text-xs text-slate-500">PO date</dt><dd>{{ wo.order_date|date:"M j, Y"|default:"—" }}</dd></div>
             <div><dt class="text-xs text-slate-500">Required by</dt><dd class="{% if wo.is_overdue %}font-semibold text-red-600{% endif %}">{{ wo.required_by|date:"M j, Y"|default:"—" }}</dd></div>
 
@@ -97,7 +96,7 @@
                     {% elif st.status == 'IN_PROGRESS' %}<div class="text-[11px] text-blue-700">Started by {{ st.started_by.full_name|default:"—" }} · {{ st.started_at|date:"M j, Y H:i" }}</div>{% endif %}
                 </div>
                 <span class="w-28 text-center">{% if st.status == 'DONE' %}<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Done</span>{% elif st.status == 'IN_PROGRESS' %}<span class="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">In progress</span>{% else %}<span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">Not started</span>{% endif %}</span>
-                <span class="w-24 text-xs {% if st.is_overdue %}font-semibold text-red-600{% else %}text-slate-600{% endif %}">{{ st.target_date|date:"d/m/Y"|default:"no target" }}</span>
+                <span class="w-40 text-xs text-slate-600"><span title="{% if st.start_linked %}Start = previous stage's end{% endif %}" class="{% if st.start_linked %}italic text-slate-400{% endif %}">{{ st.eff_start|date:"d/m/Y"|default:"—" }}</span> → <span class="{% if st.is_overdue %}font-semibold text-red-600{% endif %}">{{ st.target_date|date:"d/m/Y"|default:"—" }}</span></span>
                 <div class="flex w-44 justify-end gap-1">
                     {% if st.can_mark %}
                         {% if st.status == 'NOT_STARTED' %}<form method="post" action="{% url 'work_orders:stage_done' wo.id st.id %}">{% csrf_token %}<input type="hidden" name="action" value="start"><button class="btn-s bg-blue-600 text-white"><i class="fas fa-play mr-1"></i>Start</button></form>{% endif %}
@@ -112,7 +111,8 @@
                 <span class="text-xs font-bold text-slate-500">Stage {{ st.number }}</span>
                 <input name="name" value="{{ st.name }}" required class="inp min-w-[200px] flex-1" placeholder="Stage name">
                 <input name="description" value="{{ st.description }}" class="inp min-w-[220px] flex-1" placeholder="Description">
-                <label class="text-xs text-slate-600">Target <input type="date" name="target_date" value="{{ st.target_date|date:'Y-m-d' }}" class="inp"></label>
+                <label class="text-xs text-slate-600">Start <input type="date" name="start_date" value="{{ st.eff_start|date:'Y-m-d' }}" class="inp" title="By default the previous stage's end date"></label>
+                <label class="text-xs text-slate-600">End <input type="date" name="target_date" value="{{ st.target_date|date:'Y-m-d' }}" class="inp"></label>
                 <div class="w-full">
                     <div class="mb-1 text-xs font-semibold text-slate-600">People on this stage</div>
                     <div class="grid max-h-40 gap-1 overflow-y-auto rounded border border-slate-200 p-2 sm:grid-cols-3">
@@ -135,7 +135,8 @@
                 <input name="name" required placeholder="New stage name" list="stage-names" class="inp min-w-[200px] flex-1">
                 <datalist id="stage-names"><option value="Design & Detailed Drawings"><option value="Material Procurement"><option value="Manufacturing"><option value="Finishing"><option value="Final Assembly"><option value="Testing"><option value="Packing"><option value="Delivery to Customer"><option value="Site Installation Work"><option value="Testing & Commissioning Work"><option value="As-Built Drawings"><option value="Project Closure & Warranty"><option value="Maintenance & Service Work"><option value="Testing Work"></datalist>
                 <input name="description" placeholder="Description" class="inp min-w-[200px] flex-1">
-                <label class="text-xs text-slate-600">Target <input type="date" name="target_date" class="inp"></label>
+                <label class="text-xs text-slate-600">Start <input type="date" name="start_date" class="inp" title="Empty = the previous stage's end date"></label>
+                <label class="text-xs text-slate-600">End <input type="date" name="target_date" class="inp"></label>
                 <div class="w-full">
                     <div class="mb-1 text-xs font-semibold text-slate-600">People on this stage</div>
                     <div class="grid max-h-40 gap-1 overflow-y-auto rounded border border-slate-200 p-2 sm:grid-cols-3">
@@ -156,21 +157,24 @@
         <div id="dept-{{ dp.id }}" class="rounded-xl border border-slate-200 bg-white shadow-sm" x-data="{ edit: false }">
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-t-xl bg-slate-50 px-4 py-2">
                 <div class="text-sm"><span class="font-bold uppercase text-slate-800">{{ dp.label }}</span>
-                    <span class="ml-2 text-slate-600">PIC: {% if dp.pic %}<b>{{ dp.pic.full_name|default:dp.pic.email }}</b>{% if dp.pic.designation %} - {{ dp.pic.designation }}{% endif %}{% else %}<span class="font-semibold text-red-600">not set</span>{% endif %}</span>
-                    {% for m in dp.members.all %}{% if m.id != dp.pic_id %}<span class="ml-1 rounded-full bg-blue-50 px-2 text-xs text-blue-800">{{ m.full_name|default:m.email }}</span>{% endif %}{% endfor %}
-                    <span class="ml-2 text-xs text-slate-500">Target: {{ dp.target_date|date:"d/m/Y"|default:"—" }}</span>
+                    <span class="ml-2 text-slate-600">PIC: {% if dp.has_pic %}<b>{{ dp.pic_label }}</b>{% else %}<span class="font-semibold text-red-600">not set</span>{% endif %}</span>
+                    {% for n in dp.team_names %}<span class="ml-1 rounded-full bg-blue-50 px-2 text-xs text-blue-800">{{ n }}</span>{% endfor %}
+                    <span class="ml-2 text-xs text-slate-500">{{ dp.start_date|date:"d/m/Y"|default:"—" }} → {{ dp.target_date|date:"d/m/Y"|default:"—" }}</span>
                     {% if dp.all_items and dp.is_complete %}<span class="ml-2 rounded-full bg-emerald-100 px-2 text-xs font-semibold text-emerald-700">Done</span>{% endif %}
                 </div>
-                {% if editing %}<button type="button" @click="edit = !edit" class="btn-s border border-slate-300 bg-white text-slate-600"><i class="fas fa-user-edit mr-1"></i>PIC / team / target</button>{% endif %}
+                {% if editing %}<button type="button" @click="edit = !edit" class="btn-s border border-slate-300 bg-white text-slate-600"><i class="fas fa-user-edit mr-1"></i>PIC / team / dates</button>{% endif %}
             </div>
             {% if editing %}
-            <form x-show="edit" x-cloak method="post" action="{% url 'work_orders:dept_update' wo.id dp.id %}" class="space-y-2 border-b border-slate-100 px-4 py-3">{% csrf_token %}
-                <div class="flex flex-wrap items-center gap-2 text-sm">
-                    <label>PIC <select name="pic" class="inp"><option value="">—</option>{% for e in employees %}<option value="{{ e.id }}" {% if e.id == dp.pic_id %}selected{% endif %}>{{ e.full_name|default:e.email }}{% if e.designation %} - {{ e.designation }}{% endif %}</option>{% endfor %}</select></label>
-                    <label>Target <input type="date" name="target_date" value="{{ dp.target_date|date:'Y-m-d' }}" class="inp"></label>
+            <form x-show="edit" x-cloak method="post" action="{% url 'work_orders:dept_update' wo.id dp.id %}" class="dept-form space-y-2 border-b border-slate-100 bg-slate-50/50 px-4 py-3">{% csrf_token %}
+                <div class="text-xs font-semibold text-slate-600">1. Team for this department</div>
+                <div class="grid max-h-40 gap-1 overflow-y-auto rounded border border-slate-200 bg-white p-2 sm:grid-cols-3">
+                    {% for pp in pick_people %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" class="team-box" data-key="{{ pp.key }}" data-label="{{ pp.name }}{% if pp.designation %} - {{ pp.designation }}{% endif %}" name="{{ pp.field }}" value="{{ pp.id }}" {% if pp.key in dp.sel %}checked{% endif %}>{{ pp.name }}{% if pp.designation %} <span class="text-slate-400">- {{ pp.designation }}</span>{% endif %}</label>{% endfor %}
                 </div>
-                <div class="text-xs text-slate-500">Team members (they can tick this department's items that are not assigned to someone):</div>
-                <div class="grid max-h-40 gap-1 overflow-y-auto rounded border border-slate-200 p-2 sm:grid-cols-3">{% for e in employees %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="members" value="{{ e.id }}" {% if e in dp.members.all %}checked{% endif %}>{{ e.full_name|default:e.email }}</label>{% endfor %}</div>
+                <div class="flex flex-wrap items-center gap-3 text-sm">
+                    <label class="text-xs font-semibold text-slate-600">2. PIC (from the team) <select name="pic" class="pic-select inp" data-current="{{ dp.pic_key }}"><option value="">— pick the team first —</option></select></label>
+                    <label class="text-xs text-slate-600">Start <input type="date" name="start_date" value="{{ dp.start_date|date:'Y-m-d' }}" class="inp"></label>
+                    <label class="text-xs text-slate-600">End <input type="date" name="target_date" value="{{ dp.target_date|date:'Y-m-d' }}" class="inp"></label>
+                </div>
                 <div class="flex gap-2"><button class="btn-s bg-slate-800 text-white">Save</button>
                     <button name="delete" value="1" class="btn-s border border-red-200 text-red-600" onclick="return confirm('Remove {{ dp.label }} and all its items from this work order?')">Remove department</button></div>
             </form>
@@ -190,7 +194,8 @@
                 <select name="kind" class="inp"><option value="TASK">Task</option><option value="CHECK">Checklist point</option></select>
                 <input name="text" required placeholder="{% if editing %}Add a task or checklist point{% else %}More work came up? Add it here{% endif %}" class="inp min-w-[220px] flex-1">
                 <select name="assigned_to" class="inp"><option value="">Assigned to: whole team</option>{% for e in employees %}<option value="{{ e.id }}">{{ e.full_name|default:e.email }}</option>{% endfor %}</select>
-                <input type="date" name="target_date" class="inp" title="Target (optional)">
+                <label class="text-xs text-slate-500">Start <input type="date" name="start_date" class="inp"></label>
+                <label class="text-xs text-slate-500">End <input type="date" name="target_date" class="inp"></label>
                 <label class="flex items-center gap-1 text-xs"><input type="checkbox" name="file_required" value="1">File required</label>
                 <button class="btn-s bg-blue-600 text-white"><i class="fas fa-plus mr-1"></i>Add</button>
             </form>
@@ -208,19 +213,30 @@
 
     <!-- PAGE 2: SPECIFICATION -->
     <div id="spec" class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div class="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 class="font-semibold text-slate-900">Page 2 - Customer requirement vs final confirmed specification</h2>
-            {% if wo.spec_status == 'CONFIRMED' %}<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Confirmed · changes only by revision</span>{% else %}<span class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">Pending confirmation</span>{% endif %}</div>
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 class="font-semibold text-slate-900">Page 2 - Specification per item <span class="text-sm font-normal text-slate-500">(customer requirement vs final confirmed)</span></h2>
+            {% if wo.spec_status == 'CONFIRMED' %}<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Confirmed · changes only by revision</span>{% else %}<span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Not confirmed yet - work can go ahead</span>{% endif %}</div>
         {% if can_spec %}
-        <form method="post" action="{% url 'work_orders:spec_save' wo.id %}" id="spec-form">{% csrf_token %}
-            <table class="min-w-full text-xs" id="spec-rows"><thead class="bg-slate-600 text-left text-white"><tr><th class="px-1 py-1">Item / parameter</th><th class="px-1 py-1">Customer requirement (enquiry / PO)</th><th class="px-1 py-1">Final specification confirmed</th><th class="px-1 py-1">Changed</th><th class="px-1 py-1">Reason / remarks</th><th></th></tr></thead>
-            <tbody>{% for r in spec_rows %}<tr class="align-top"><td class="p-1"><input name="spec_parameter" value="{{ r.parameter }}" class="inp w-full"></td><td class="p-1"><textarea name="spec_requirement" rows="1" class="inp w-full">{{ r.requirement }}</textarea></td><td class="p-1"><textarea name="spec_final" rows="1" class="inp w-full bg-emerald-50">{{ r.final }}</textarea></td><td class="p-1 text-center"><input type="checkbox" class="chg" {% if r.changed %}checked{% endif %}></td><td class="p-1"><input name="spec_reason" value="{{ r.reason }}" class="inp w-full"></td><td class="p-1"><button type="button" class="del-row text-slate-400 hover:text-red-600"><i class="fas fa-times"></i></button></td></tr>{% endfor %}</tbody></table>
-            <template id="spec-tpl"><tr class="align-top"><td class="p-1"><input name="spec_parameter" class="inp w-full"></td><td class="p-1"><textarea name="spec_requirement" rows="1" class="inp w-full"></textarea></td><td class="p-1"><textarea name="spec_final" rows="1" class="inp w-full bg-emerald-50"></textarea></td><td class="p-1 text-center"><input type="checkbox" class="chg"></td><td class="p-1"><input name="spec_reason" class="inp w-full"></td><td class="p-1"><button type="button" class="del-row text-slate-400 hover:text-red-600"><i class="fas fa-times"></i></button></td></tr></template>
-            <button type="button" data-add="spec" class="mt-1 btn-s border border-slate-300 text-slate-600"><i class="fas fa-plus mr-1"></i>Row</button>
-            <div class="mt-3 text-right"><button class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Save specification</button></div>
+        <form method="post" action="{% url 'work_orders:spec_save' wo.id %}" id="spec-form" class="space-y-4">{% csrf_token %}
+            {% for g in spec_groups %}
+            <div class="rounded-lg border border-slate-200">
+                <div class="flex items-center justify-between rounded-t-lg bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-800"><span>{{ g.title }}</span>
+                    <button type="button" class="add-spec btn-s border border-slate-300 bg-white text-slate-600" data-line="{{ g.key }}"><i class="fas fa-plus mr-1"></i>Parameter</button></div>
+                <table class="min-w-full text-xs"><thead class="text-left text-[11px] uppercase text-slate-500"><tr><th></th><th class="px-1 py-1">Parameter</th><th class="px-1 py-1">Customer requirement (enquiry / PO)</th><th class="px-1 py-1">Final specification confirmed</th><th class="px-1 py-1">Changed</th><th class="px-1 py-1">Reason / remarks</th><th></th></tr></thead>
+                <tbody class="spec-body min-h-[24px]" data-line="{{ g.key }}">{% for r in g.rows %}<tr class="spec-row align-top"><td class="w-5 p-1 text-slate-300"><span class="sdrag cursor-grab" title="Drag (also to another item)"><i class="fas fa-grip-vertical"></i></span><input type="hidden" name="spec_line" value="{{ g.key }}"></td><td class="p-1"><input name="spec_parameter" value="{{ r.parameter }}" class="inp w-full" placeholder="Parameter"></td><td class="p-1"><textarea name="spec_requirement" rows="1" class="inp w-full">{{ r.requirement }}</textarea></td><td class="p-1"><textarea name="spec_final" rows="1" class="inp w-full bg-emerald-50">{{ r.final }}</textarea></td><td class="p-1 text-center"><input type="checkbox" class="chg" {% if r.changed %}checked{% endif %}></td><td class="p-1"><input name="spec_reason" value="{{ r.reason }}" class="inp w-full"></td><td class="p-1"><button type="button" class="del-row text-slate-400 hover:text-red-600" title="Remove"><i class="fas fa-times"></i></button></td></tr>{% endfor %}</tbody></table>
+            </div>
+            {% endfor %}
+            <template id="spec-tpl"><tr class="spec-row align-top"><td class="w-5 p-1 text-slate-300"><span class="sdrag cursor-grab" title="Drag (also to another item)"><i class="fas fa-grip-vertical"></i></span><input type="hidden" name="spec_line" value=""></td><td class="p-1"><input name="spec_parameter" value="" class="inp w-full" placeholder="Parameter"></td><td class="p-1"><textarea name="spec_requirement" rows="1" class="inp w-full"></textarea></td><td class="p-1"><textarea name="spec_final" rows="1" class="inp w-full bg-emerald-50"></textarea></td><td class="p-1 text-center"><input type="checkbox" class="chg" ></td><td class="p-1"><input name="spec_reason" value="" class="inp w-full"></td><td class="p-1"><button type="button" class="del-row text-slate-400 hover:text-red-600" title="Remove"><i class="fas fa-times"></i></button></td></tr></template>
+            <div class="flex items-center justify-between"><span class="text-xs text-slate-500"><i class="fas fa-grip-vertical mr-1"></i>Drag a row up/down or into another item</span>
+                <button class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Save specification</button></div>
         </form>
         {% else %}
-        <table class="min-w-full text-xs"><thead class="bg-slate-600 text-left text-white"><tr><th class="px-2 py-1">#</th><th class="px-2 py-1">Item / parameter</th><th class="px-2 py-1">Customer requirement</th><th class="px-2 py-1">Final specification confirmed</th><th class="px-2 py-1">Changed</th><th class="px-2 py-1">Reason / remarks</th></tr></thead>
-        <tbody class="divide-y divide-slate-100">{% for r in spec_rows %}<tr><td class="px-2 py-1 text-slate-400">{{ forloop.counter }}</td><td class="px-2 py-1 font-semibold">{{ r.parameter }}</td><td class="whitespace-pre-wrap px-2 py-1">{{ r.requirement|default:"—" }}</td><td class="whitespace-pre-wrap bg-emerald-50 px-2 py-1 font-semibold">{{ r.final|default:"Pending" }}</td><td class="px-2 py-1">{% if r.changed %}<i class="fas fa-check text-emerald-600"></i>{% endif %}</td><td class="px-2 py-1 text-slate-500">{{ r.reason }}</td></tr>{% empty %}<tr><td colspan="6" class="px-2 py-2 text-slate-500">No specification rows.</td></tr>{% endfor %}</tbody></table>
+        {% for g in spec_groups %}{% if g.rows %}
+        <div class="mb-3 rounded-lg border border-slate-200">
+            <div class="rounded-t-lg bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-800">{{ g.title }}</div>
+            <table class="min-w-full text-xs"><thead class="text-left text-[11px] uppercase text-slate-500"><tr><th class="px-2 py-1">Parameter</th><th class="px-2 py-1">Customer requirement</th><th class="px-2 py-1">Final specification confirmed</th><th class="px-2 py-1">Changed</th><th class="px-2 py-1">Reason / remarks</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">{% for r in g.rows %}<tr><td class="px-2 py-1 font-semibold">{{ r.parameter }}</td><td class="whitespace-pre-wrap px-2 py-1">{{ r.requirement|default:"—" }}</td><td class="whitespace-pre-wrap bg-emerald-50 px-2 py-1 font-semibold">{{ r.final|default:"—" }}</td><td class="px-2 py-1">{% if r.changed %}<i class="fas fa-check text-emerald-600"></i>{% endif %}</td><td class="px-2 py-1 text-slate-500">{{ r.reason }}</td></tr>{% endfor %}</tbody></table>
+        </div>
+        {% endif %}{% endfor %}
         {% endif %}
     </div>
 
@@ -254,13 +270,12 @@
         </form>
         {% endif %}
         {% if can_confirm %}
-        <form method="post" action="{% url 'work_orders:spec_confirm' wo.id %}" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm" onsubmit="return confirm('Confirm the final specification? After this, changes are made only by revision.')">{% csrf_token %}
-            <span class="font-semibold text-amber-900">Confirm specification:</span>
-            <input name="customer_by" required placeholder="Confirmed by customer (name - designation)" class="inp min-w-[240px] flex-1">
-            <input type="date" name="customer_date" required class="inp">
-            <input name="method" placeholder="by email / MOM / signed drawing" class="inp">
-            <label class="text-xs text-amber-900">Confirmation file <input type="file" name="file" class="text-xs"></label>
-            <button class="btn-s bg-emerald-600 text-white"><i class="fas fa-check mr-1"></i>Confirm</button>
+        <form method="post" action="{% url 'work_orders:spec_confirm' wo.id %}" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-sm">{% csrf_token %}
+            <span class="font-semibold text-slate-700">Customer confirmed the specification?</span> <span class="text-xs text-slate-400">(optional)</span>
+            <input name="customer_by" placeholder="Confirmed by (optional)" class="inp w-56">
+            <input type="date" name="customer_date" value="{% now 'Y-m-d' %}" class="inp">
+            <input type="file" name="file" class="text-xs">
+            <button class="btn-s bg-emerald-600 text-white"><i class="fas fa-check mr-1"></i>Mark as confirmed</button>
         </form>
         {% endif %}
     </div>
@@ -320,8 +335,24 @@
 </div>
 {% endblock %}
 {% block extra_js %}
+{% if editing or can_spec %}<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>{% endif %}
 {% if editing %}
-<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+<script>
+(function () {   // department PIC is picked from the ticked team
+    document.querySelectorAll('.dept-form').forEach(function (f) {
+        var sel = f.querySelector('.pic-select'), current = sel.getAttribute('data-current');
+        function fill() {
+            var keep = sel.value || current, boxes = f.querySelectorAll('.team-box:checked');
+            sel.innerHTML = '';
+            var o = document.createElement('option'); o.value = ''; o.textContent = boxes.length ? '— pick the PIC —' : '— pick the team first —'; sel.appendChild(o);
+            boxes.forEach(function (b) { var x = document.createElement('option'); x.value = b.getAttribute('data-key'); x.textContent = b.getAttribute('data-label'); if (x.value === keep) x.selected = true; sel.appendChild(x); });
+            current = '';
+        }
+        f.addEventListener('change', function (e) { if (e.target.classList.contains('team-box')) fill(); });
+        fill();
+    });
+})();
+</script>
 <script>
 (function () {
     if (!window.Sortable) return;
@@ -353,15 +384,22 @@
 <script>
 (function () {
     var f = document.getElementById('spec-form'); if (!f) return;
+    function lineOf(body) { return body.getAttribute('data-line'); }
     f.addEventListener('click', function (e) {
-        var b = e.target.closest('.del-row'); if (b) { b.closest('tr').remove(); return; }
-        var a = e.target.closest('[data-add]'); if (!a) return;
-        var k = a.getAttribute('data-add');
-        document.querySelector('#' + k + '-rows tbody').appendChild(document.getElementById(k + '-tpl').content.cloneNode(true));
+        var d = e.target.closest('.del-row'); if (d) { d.closest('tr').remove(); return; }
+        var a = e.target.closest('.add-spec'); if (!a) return;
+        var body = f.querySelector('.spec-body[data-line="' + a.getAttribute('data-line') + '"]');
+        var row = document.getElementById('spec-tpl').content.firstElementChild.cloneNode(true);
+        row.querySelector('[name=spec_line]').value = lineOf(body);
+        body.appendChild(row); row.querySelector('[name=spec_parameter]').focus();
+    });
+    if (window.Sortable) f.querySelectorAll('.spec-body').forEach(function (body) {
+        Sortable.create(body, {group: 'spec', handle: '.sdrag', animation: 150,
+            onAdd: function (evt) { evt.item.querySelector('[name=spec_line]').value = lineOf(evt.to); }});
     });
     f.addEventListener('submit', function () {   // "Changed" boxes -> row index
         f.querySelectorAll('input[name=spec_changed]').forEach(function (x) { x.remove(); });
-        f.querySelectorAll('#spec-rows tbody tr').forEach(function (tr, i) {
+        f.querySelectorAll('tr.spec-row').forEach(function (tr, i) {
             if (tr.querySelector('.chg').checked) { var h = document.createElement('input'); h.type = 'hidden'; h.name = 'spec_changed'; h.value = i; f.appendChild(h); }
         });
     });

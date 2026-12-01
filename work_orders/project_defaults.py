@@ -95,6 +95,10 @@ DEPTS_FOR_TYPE = {
 SPEC_PARAMETERS = ["Scope", "Material", "Dimensions", "Capacity / rating", "Surface finish", "Standards",
                    "Documents to hand over"]
 
+# Page 2: each scope item starts with these; General = applies to every item
+SPEC_ITEM_PARAMETERS = ["Material", "Dimensions / size", "Capacity / rating", "Surface finish"]
+SPEC_GENERAL_PARAMETERS = ["Standards", "Documents to hand over"]
+
 FORM_NO = "FF-QF-WO-01"
 FORM_REV = "00"
 FORM_EFFECTIVE = "01/12/2026"

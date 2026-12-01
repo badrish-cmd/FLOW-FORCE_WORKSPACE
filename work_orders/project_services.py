@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 User = get_user_model()
 WorkOrderError = base.WorkOrderError
 
-DEPT_LABELS = {"ENG": "Engineering", "PRC": "Procurement", "WS": "Workshop / QC", "WH": "Warehouse / Logistics",
+DEPT_LABELS = {"ENG": "Engineering", "PRC": "Procurement", "WS": "Workshop / Production", "WH": "Warehouse / Logistics",
                "SITE": "Site", "ADM": "Admin"}
 LIVE = WorkOrder.ACTIVE  # issued / in progress
 
@@ -81,8 +81,7 @@ def create(user, *, wo_type, pid, is_internal, reference, data, lines, pid_head=
     for pos, code in enumerate(D.DEPTS_FOR_TYPE[wo_type]):
         if code in teams:
             _new_department(wo, teams[code], pos, wo_type)
-    for i, p in enumerate(D.SPEC_PARAMETERS):
-        SpecRow.objects.create(work_order=wo, position=i, parameter=p)
+    default_spec_rows(wo)
     base.event(wo, "created", f"Draft created ({D.TYPE_NAMES[wo_type]})", user)
     return wo
 
@@ -101,13 +100,26 @@ def _copy_structure(src, wo):
         n.people.set(st.people.all())
         n.other_people.set(st.other_people.all())
     for d in src.departments.prefetch_related("members", "items"):
-        nd = WODepartment.objects.create(work_order=wo, team=d.team, position=d.position, pic=d.pic)
+        nd = WODepartment.objects.create(work_order=wo, team=d.team, position=d.position, pic=d.pic,
+                                         pic_person=d.pic_person)
         nd.members.set(d.members.all())
+        nd.other_members.set(d.other_members.all())
         for it in d.items.all():
             WOItem.objects.create(department=nd, kind=it.kind, position=it.position, text=it.text,
                                   assigned_to=it.assigned_to, file_required=it.file_required)
-    for r in src.spec_rows.all():
-        SpecRow.objects.create(work_order=wo, position=r.position, parameter=r.parameter)
+    default_spec_rows(wo)       # items differ from job to job - each item starts with the standard parameters
+
+
+def default_spec_rows(wo):
+    """Each scope item gets its own specification block; General holds what applies to all items."""
+    pos = 0
+    for line in wo.lines.all():
+        for p in D.SPEC_ITEM_PARAMETERS:
+            SpecRow.objects.create(work_order=wo, line=line, position=pos, parameter=p)
+            pos += 1
+    for p in D.SPEC_GENERAL_PARAMETERS:
+        SpecRow.objects.create(work_order=wo, line=None, position=pos, parameter=p)
+        pos += 1
 
 
 def _new_department(wo, team, pos, wo_type=None):
@@ -137,15 +149,26 @@ def _apply_header(wo, data):
 
 
 def _set_lines(wo, lines):
-    wo.lines.all().delete()
+    """Update the scope lines in place (ids kept, so each item's specification stays with it)."""
+    existing = {l.id: l for l in wo.lines.all()}
+    keep = set()
     for i, ln in enumerate(lines or []):
         desc = (ln.get("description") or "").strip()
-        if desc:
-            WorkOrderLine.objects.create(work_order=wo, position=i, description=desc, qty=ln.get("qty"),
-                                         unit=(ln.get("unit") or "").strip()[:30], source_row_id=ln.get("row_id"),
-                                         rate=None, discount=None,
-                                         line_type=WorkOrderLine.TYPE_WORK if ln.get("line_type") == WorkOrderLine.TYPE_WORK
-                                         else WorkOrderLine.TYPE_MATERIAL)
+        if not desc:
+            continue
+        lid = ln.get("line_id")
+        obj = existing.get(int(lid)) if str(lid or "").isdigit() and int(lid) in existing else WorkOrderLine(work_order=wo)
+        obj.position, obj.description, obj.qty = i, desc, ln.get("qty")
+        obj.unit = (ln.get("unit") or "").strip()[:30]
+        obj.source_row_id = ln.get("row_id") if ln.get("row_id") is not None else obj.source_row_id
+        obj.rate = obj.discount = None
+        obj.line_type = WorkOrderLine.TYPE_WORK if ln.get("line_type") == WorkOrderLine.TYPE_WORK else WorkOrderLine.TYPE_MATERIAL
+        obj.save()
+        keep.add(obj.id)
+    for lid, obj in existing.items():
+        if lid not in keep:
+            obj.spec_rows.all().update(line=None)      # its specification moves to General, nothing is lost
+            obj.delete()
 
 
 # ================================================================== draft editing
@@ -191,6 +214,25 @@ def _stage_data(st, data):
     if "teams" in data:
         st.teams = [c for c in (data.get("teams") or []) if c]
     st.target_date = data.get("target_date") or None
+    if "start_date" in data:
+        prev = (WOStage.objects.filter(work_order_id=st.work_order_id, position__lt=st.position)
+                .exclude(pk=st.pk).order_by("-position", "-id").first()) if st.work_order_id else None
+        start = data.get("start_date") or None
+        # same as the previous stage's end -> keep it linked (follows when that end date moves)
+        st.start_date = None if (prev and start == prev.target_date) else start
+    s_eff = st.start_date
+    if s_eff and st.target_date and s_eff > st.target_date:
+        raise WorkOrderError("The start date is after the end date.")
+
+
+def stage_dates(stages):
+    """Effective start of each stage: its own start date, or else the previous stage's end date."""
+    prev_end = None
+    for st in stages:
+        st.eff_start = st.start_date or prev_end
+        st.start_linked = not st.start_date and bool(prev_end)
+        prev_end = st.target_date or prev_end
+    return stages
 
 
 def _stage_people(st, data):
@@ -290,14 +332,30 @@ def add_department(wo, user, team_id):
 
 
 @transaction.atomic
-def update_department(wo, user, dept_id, *, pic_id, member_ids, target_date):
+def update_department(wo, user, dept_id, *, pic_id, member_ids, target_date, other_member_ids=(), start_date=None):
+    """Team = workspace users (member_ids) + extra names (other_member_ids). The PIC is picked from that team:
+    pic_id is 'u<user id>', 'p<person id>' (or a plain user id)."""
     wo.refresh_from_db()
     _need_edit(user, wo)
     d = wo.departments.get(pk=dept_id)
-    d.pic = _user(pic_id)
-    d.target_date = target_date or None
+    users = list(User.objects.filter(pk__in=[int(i) for i in member_ids if str(i).isdigit()], is_active=True))
+    others = list(WOPerson.objects.filter(pk__in=[int(i) for i in other_member_ids if str(i).isdigit()]))
+    key = str(pic_id or "")
+    d.pic, d.pic_person = None, None
+    if key.startswith("p") and key[1:].isdigit():
+        d.pic_person = WOPerson.objects.filter(pk=int(key[1:])).first()
+        if d.pic_person and d.pic_person not in others:
+            others.append(d.pic_person)
+    elif key.lstrip("u").isdigit():
+        d.pic = _user(key.lstrip("u"))
+        if d.pic and d.pic not in users:
+            users.append(d.pic)
+    if start_date and target_date and start_date > target_date:
+        raise WorkOrderError("The start date is after the end date.")
+    d.start_date, d.target_date = start_date or None, target_date or None
     d.save()
-    d.members.set(User.objects.filter(pk__in=[int(i) for i in member_ids if str(i).isdigit()], is_active=True))
+    d.members.set(users)
+    d.other_members.set(others)
     sync_assignees(wo)
     return d
 
@@ -322,7 +380,8 @@ def can_add_item(user, wo, dept):
 
 
 @transaction.atomic
-def add_item(wo, user, dept_id, *, kind, text, assigned_to_id=None, file_required=False, target_date=None):
+def add_item(wo, user, dept_id, *, kind, text, assigned_to_id=None, file_required=False, target_date=None,
+             start_date=None):
     wo.refresh_from_db()
     d = wo.departments.get(pk=dept_id)
     if not can_add_item(user, wo, d):
@@ -334,7 +393,8 @@ def add_item(wo, user, dept_id, *, kind, text, assigned_to_id=None, file_require
     last = d.items.filter(kind=kind).order_by("-position").first()
     it = WOItem.objects.create(department=d, kind=kind, text=text, position=(last.position + 1) if last else 0,
                                assigned_to=_user(assigned_to_id), file_required=bool(file_required) and kind == WOItem.KIND_CHECK,
-                               target_date=target_date or None, added_after_issue=wo.status in LIVE)
+                               target_date=target_date or None, start_date=start_date or None,
+                               added_after_issue=wo.status in LIVE)
     sync_assignees(wo)
     base.event(wo, "item", f"Added to {dept_label(d.team)}: {it.text}", user)
     if wo.status in LIVE and it.assigned_to and it.assigned_to != user:
@@ -343,7 +403,8 @@ def add_item(wo, user, dept_id, *, kind, text, assigned_to_id=None, file_require
 
 
 @transaction.atomic
-def update_item(wo, user, item_id, *, text, assigned_to_id=None, file_required=False, target_date=None):
+def update_item(wo, user, item_id, *, text, assigned_to_id=None, file_required=False, target_date=None,
+                start_date=None):
     wo.refresh_from_db()
     it = WOItem.objects.select_related("department").get(pk=item_id, department__work_order=wo)
     if not (can_edit(user, wo) or (wo.status in LIVE and base.is_admin(user))):
@@ -352,6 +413,7 @@ def update_item(wo, user, item_id, *, text, assigned_to_id=None, file_required=F
     it.assigned_to = _user(assigned_to_id)
     it.file_required = bool(file_required) and it.is_check
     it.target_date = target_date or None
+    it.start_date = start_date or None
     it.save()
     sync_assignees(wo)
     return it
@@ -396,7 +458,9 @@ def save_spec(wo, user, rows, docs):
         if not any((r.get(k) or "").strip() for k in ("parameter", "requirement", "final")):
             continue
         req, fin = (r.get("requirement") or "").strip(), (r.get("final") or "").strip()
-        SpecRow.objects.create(work_order=wo, position=i, parameter=_txt(r.get("parameter"), 120) or "-",
+        line_id = r.get("line")
+        line = wo.lines.filter(pk=int(line_id)).first() if str(line_id or "").isdigit() else None
+        SpecRow.objects.create(work_order=wo, position=i, line=line, parameter=_txt(r.get("parameter"), 120) or "-",
                                requirement=req, final=fin, reason=_txt(r.get("reason")),
                                changed=bool(r.get("changed")) or bool(req and fin and req != fin))
     if docs is not None:        # documents are added / removed one by one (add_ref_doc) - kept for old callers
@@ -460,10 +524,7 @@ def confirm_spec(wo, user, *, customer_by, customer_date, method):
     wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
     if not can_confirm_spec(user, wo):
         raise WorkOrderError("Only a Spec editor can confirm the specification.")
-    if not _txt(customer_by) or not customer_date:
-        raise WorkOrderError("Type who confirmed it at the customer (name - designation) and the date.")
-    if not wo.spec_rows.exclude(final="").exists():
-        raise WorkOrderError("Fill the final confirmed specification first.")
+    customer_date = customer_date or timezone.localdate()       # simple: name and file are optional
     wo.spec_customer_by, wo.spec_customer_date, wo.spec_customer_method = _txt(customer_by), customer_date, _txt(method, 120)
     wo.spec_confirmed_by, wo.spec_confirmed_at = user, timezone.now()
     wo.spec_status = WorkOrder.SPEC_CONFIRMED
@@ -744,7 +805,7 @@ def check_ready(wo):
     depts = list(wo.departments.select_related("team"))
     if not depts:
         problems.append("Add at least one department.")
-    no_pic = [dept_label(d.team) for d in depts if not d.pic_id]
+    no_pic = [dept_label(d.team) for d in depts if not d.has_pic]
     if no_pic:
         problems.append("Pick the person in charge (PIC) for: " + ", ".join(no_pic) + ".")
     if not wo.lines.exists():
@@ -770,9 +831,12 @@ def revise_project(wo, user):
     new.spec_confirmed_by, new.spec_confirmed_at = None, None
     new.overdue_alerted_on = None
     new.save()
+    line_map = {}
     for ln in wo.lines.all():
+        old_id = ln.id
         ln.pk, ln.work_order = None, new
         ln.save()
+        line_map[old_id] = ln
     att_map = {}
     for a in wo.attachments.all():
         b = Attachment(work_order=new, caption=a.caption, include_in_pdf=a.include_in_pdf, uploaded_by=a.uploaded_by,
@@ -790,16 +854,18 @@ def revise_project(wo, user):
         st.people.set(people)
         st.other_people.set(others)
     for d in wo.departments.prefetch_related("members", "items"):
-        members = list(d.members.all())
+        members, others = list(d.members.all()), list(d.other_members.all())
         items = list(d.items.all())
-        nd = WODepartment.objects.create(work_order=new, team=d.team, position=d.position, pic=d.pic, target_date=d.target_date)
+        nd = WODepartment.objects.create(work_order=new, team=d.team, position=d.position, pic=d.pic,
+                                         pic_person=d.pic_person, start_date=d.start_date, target_date=d.target_date)
         nd.members.set(members)
+        nd.other_members.set(others)
         for it in items:
             att = att_map.get(it.attachment_id)
             it.pk, it.department, it.attachment = None, nd, att
             it.save()
     for r in wo.spec_rows.all():
-        r.pk, r.work_order = None, new
+        r.pk, r.work_order, r.line = None, new, line_map.get(r.line_id)
         r.save()
     for r in wo.ref_docs.all():
         r.pk, r.work_order, r.attachment = None, new, att_map.get(r.attachment_id)
@@ -947,3 +1013,13 @@ def pick_people():
     out += [{"key": f"p{p.id}", "field": "other_people", "id": p.id, "name": p.name.strip(), "designation": p.designation}
             for p in WOPerson.objects.filter(is_active=True)]
     return sorted(out, key=lambda x: x["name"].upper())
+
+
+def spec_groups(wo):
+    """Page 2 specification grouped by scope item, then General."""
+    rows = list(wo.spec_rows.select_related("line"))
+    groups = [{"line": l, "key": str(l.id), "title": f"Item {n}: {l.description.splitlines()[0][:90]}",
+               "rows": [r for r in rows if r.line_id == l.id]} for n, l in enumerate(wo.lines.all(), 1)]
+    groups.append({"line": None, "key": "", "title": "General (applies to all items)",
+                   "rows": [r for r in rows if not r.line_id]})
+    return groups

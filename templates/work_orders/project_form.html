@@ -64,7 +64,6 @@
                     <select name="project_manager" class="inp"><option value="">—</option>{% for e in employees %}<option value="{{ e.id }}" {% if p.project_manager == e.id|stringformat:"s" %}selected{% endif %}>{{ e.full_name|default:e.email }}{% if e.designation %} - {{ e.designation }}{% endif %}</option>{% endfor %}</select></div>
                 <div><label class="lbl" style="font-weight:700;color:#92400e">Delivery method</label><input name="delivery_method" value="{{ p.delivery_method|default:'' }}" list="dm" class="inp" style="font-weight:700"><datalist id="dm"><option value="by Air Courier"><option value="by Sea"><option value="by Truck"><option value="Hand carry"><option value="Customer pick-up"></datalist></div>
                 <div class="md:col-span-2"><label class="lbl">Customer</label><input name="customer_name" value="{{ p.customer_name|default:'' }}" class="inp"></div>
-                <div class="md:col-span-2"><label class="lbl">Customer contact (name - designation)</label><input name="customer_contact" value="{{ p.customer_contact|default:'' }}" class="inp" placeholder="e.g. Pak Bambang - Engineering Manager"></div>
                 <div><label class="lbl">Customer PO No.</label><input name="customer_po" value="{{ p.customer_po|default:'' }}" class="inp"></div>
                 <div><label class="lbl">Enquiry No.</label><input name="enquiry_no" value="{{ p.enquiry_no|default:'' }}" class="inp" placeholder="ENQ/2026/11/2829"></div>
                 <div><label class="lbl">Quotation No.</label><input name="quotation_no" value="{{ p.quotation_no|default:'' }}" class="inp" placeholder="FFI_26000301"></div>
@@ -85,14 +84,14 @@
                 {% for l in p.lines %}
                 <tr class="align-top"><td class="num py-1 text-slate-400">{{ forloop.counter }}</td>
                     <td class="py-1 pr-2"><select name="line_type" class="inp"><option value="MATERIAL" {% if l.line_type != 'WORK' %}selected{% endif %}>Material</option><option value="WORK" {% if l.line_type == 'WORK' %}selected{% endif %}>Work</option></select></td>
-                    <td class="py-1 pr-2"><textarea name="line_desc" rows="1" class="inp">{{ l.description }}</textarea><input type="hidden" name="line_row" value="{{ l.row_id|default_if_none:'' }}"></td>
+                    <td class="py-1 pr-2"><textarea name="line_desc" rows="1" class="inp">{{ l.description }}</textarea><input type="hidden" name="line_row" value="{{ l.row_id|default_if_none:'' }}"><input type="hidden" name="line_id" value="{{ l.line_id|default_if_none:'' }}"></td>
                     <td class="py-1 pr-2"><input name="line_qty" value="{{ l.qty|default_if_none:''|floatformat:'-3' }}" class="inp"></td>
                     <td class="py-1 pr-2"><input name="line_unit" value="{{ l.unit|default:'' }}" class="inp"></td>
                     <td class="py-1"><button type="button" class="del-line text-slate-400 hover:text-red-600"><i class="fas fa-times"></i></button></td></tr>
                 {% endfor %}
                 </tbody>
             </table>
-            <template id="line-tpl"><tr class="align-top"><td class="num py-1 text-slate-400"></td><td class="py-1 pr-2"><select name="line_type" class="inp"><option value="MATERIAL">Material</option><option value="WORK">Work</option></select></td><td class="py-1 pr-2"><textarea name="line_desc" rows="1" class="inp"></textarea><input type="hidden" name="line_row" value=""></td><td class="py-1 pr-2"><input name="line_qty" class="inp"></td><td class="py-1 pr-2"><input name="line_unit" class="inp"></td><td class="py-1"><button type="button" class="del-line text-slate-400 hover:text-red-600"><i class="fas fa-times"></i></button></td></tr></template>
+            <template id="line-tpl"><tr class="align-top"><td class="num py-1 text-slate-400"></td><td class="py-1 pr-2"><select name="line_type" class="inp"><option value="MATERIAL">Material</option><option value="WORK">Work</option></select></td><td class="py-1 pr-2"><textarea name="line_desc" rows="1" class="inp"></textarea><input type="hidden" name="line_row" value=""><input type="hidden" name="line_id" value=""></td><td class="py-1 pr-2"><input name="line_qty" class="inp"></td><td class="py-1 pr-2"><input name="line_unit" class="inp"></td><td class="py-1"><button type="button" class="del-line text-slate-400 hover:text-red-600"><i class="fas fa-times"></i></button></td></tr></template>
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

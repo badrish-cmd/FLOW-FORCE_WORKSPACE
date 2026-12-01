@@ -43,9 +43,10 @@ def _header_post(P):
     data["project_manager"] = P.get("project_manager", "")
     data["wo_type"] = P.get("wo_type", "")
     data["reference"] = P.get("reference", "")
-    types = P.getlist("line_type")
+    types, line_ids = P.getlist("line_type"), P.getlist("line_id")
     lines = [{"description": desc, "qty": _dec(qty), "unit": unit, "row_id": int(row) if row.isdigit() else None,
-              "line_type": types[i] if i < len(types) else "MATERIAL"}
+              "line_type": types[i] if i < len(types) else "MATERIAL",
+              "line_id": line_ids[i] if i < len(line_ids) else ""}
              for i, (desc, qty, unit, row) in enumerate(zip(P.getlist("line_desc"), P.getlist("line_qty"),
                                                             P.getlist("line_unit"), P.getlist("line_row")))]
     return data, lines
@@ -130,22 +131,27 @@ def edit(request, pk):
               "order_date": wo.order_date, "required_by": wo.required_by,
               "project_manager": str(wo.project_manager_id or ""),
               "lines": [{"description": l.description, "qty": l.qty, "unit": l.unit, "row_id": l.source_row_id,
-                         "line_type": l.line_type} for l in wo.lines.all()]})
+                         "line_type": l.line_type, "line_id": l.id} for l in wo.lines.all()]})
     return _form(request, wo, p)
 
 
 def detail(request, wo):
     u = request.user
-    depts = list(wo.departments.select_related("team", "pic").prefetch_related("members", "items__assigned_to",
+    depts = list(wo.departments.select_related("team", "pic", "pic_person").prefetch_related(
+        "members", "other_members", "items__assigned_to",
                                                                                  "items__done_by", "items__attachment"))
     for dp in depts:
         dp.label = ps.dept_label(dp.team)
+        dp.sel = ({f"u{x.id}" for x in dp.members.all()} | {f"p{x.id}" for x in dp.other_members.all()}
+                  | ({f"u{dp.pic_id}"} if dp.pic_id else set()) | ({f"p{dp.pic_person_id}"} if dp.pic_person_id else set()))
+        dp.pic_key = f"u{dp.pic_id}" if dp.pic_id else (f"p{dp.pic_person_id}" if dp.pic_person_id else "")
         dp.can_add = ps.can_add_item(u, wo, dp)
         dp.all_items = list(dp.items.all())
         for it in dp.all_items:
             it.department = dp  # avoid queries
             it.can_tick = ps.can_tick(u, it)
-    stages = list(wo.wo_stages.select_related("done_by", "started_by").prefetch_related("people", "other_people"))
+    stages = ps.stage_dates(list(wo.wo_stages.select_related("done_by", "started_by")
+                                 .prefetch_related("people", "other_people")))
     for st in stages:
         st.work_order = wo
         st.can_mark = ps.can_mark_stage(u, st)
@@ -154,7 +160,7 @@ def detail(request, wo):
     editing = ps.can_edit(u, wo)
     return render(request, "work_orders/project_detail.html", _ctx(
         request, wo=wo, depts=depts, stages=stages, lines=wo.lines.all(), prog=ps.progress(wo),
-        spec_rows=wo.spec_rows.all(), ref_docs=wo.ref_docs.all(), editing=editing,
+        spec_rows=wo.spec_rows.all(), ref_docs=wo.ref_docs.all(), editing=editing, spec_groups=ps.spec_groups(wo),
         free_teams=Team.objects.filter(is_active=True).exclude(pk__in=used), all_teams=Team.objects.filter(is_active=True),
         employees=services.employees(), dept_labels=ps.DEPT_LABELS,
         other_people=WOPerson.objects.filter(is_active=True), pick_people=ps.pick_people(),
@@ -195,7 +201,8 @@ def stage_add(request, pk):
     P = request.POST
     return _go(request, wo, lambda: ps.add_stage(wo, request.user, {
         "name": P.get("name"), "description": P.get("description"), "teams": P.getlist("teams"),
-        "target_date": _date(P.get("target_date")), "people": P.getlist("people"),
+        "target_date": _date(P.get("target_date")), "start_date": _date(P.get("start_date")),
+        "people": P.getlist("people"),
         "other_people": P.getlist("other_people")}), anchor="workflow")
 
 
@@ -208,7 +215,8 @@ def stage_update(request, pk, stage_id):
         return _go(request, wo, lambda: ps.delete_stage(wo, request.user, stage_id), anchor="workflow")
     return _go(request, wo, lambda: ps.update_stage(wo, request.user, stage_id, {
         "name": P.get("name"), "description": P.get("description"), "teams": P.getlist("teams"),
-        "target_date": _date(P.get("target_date")), "people": P.getlist("people"),
+        "target_date": _date(P.get("target_date")), "start_date": _date(P.get("start_date")),
+        "people": P.getlist("people"),
         "other_people": P.getlist("other_people")}), anchor=f"stage-{stage_id}")
 
 
@@ -272,7 +280,9 @@ def dept_update(request, pk, dept_id):
     if P.get("delete") == "1":
         return _go(request, wo, lambda: ps.delete_department(wo, request.user, dept_id), anchor="departments")
     return _go(request, wo, lambda: ps.update_department(wo, request.user, dept_id, pic_id=P.get("pic"),
-                                                         member_ids=P.getlist("members"),
+                                                         member_ids=P.getlist("people"),
+                                                         other_member_ids=P.getlist("other_people"),
+                                                         start_date=_date(P.get("start_date")),
                                                          target_date=_date(P.get("target_date"))),
                anchor=f"dept-{dept_id}")
 
@@ -286,7 +296,8 @@ def item_add(request, pk, dept_id):
     P = request.POST
     return _go(request, wo, lambda: ps.add_item(wo, request.user, dept_id, kind=P.get("kind"), text=P.get("text"),
                                                 assigned_to_id=P.get("assigned_to"), file_required=P.get("file_required") == "1",
-                                                target_date=_date(P.get("target_date"))), anchor=f"dept-{dept_id}")
+                                                target_date=_date(P.get("target_date")),
+                                                start_date=_date(P.get("start_date"))), anchor=f"dept-{dept_id}")
 
 
 @login_required
@@ -300,7 +311,8 @@ def item_update(request, pk, item_id):
     return _go(request, wo, lambda: ps.update_item(wo, request.user, item_id, text=P.get("text"),
                                                    assigned_to_id=P.get("assigned_to"),
                                                    file_required=P.get("file_required") == "1",
-                                                   target_date=_date(P.get("target_date"))), anchor=anchor)
+                                                   target_date=_date(P.get("target_date")),
+                                                   start_date=_date(P.get("start_date"))), anchor=anchor)
 
 
 @login_required
@@ -331,7 +343,9 @@ def spec_save(request, pk):
     wo = _get(request, pk)
     P = request.POST
     changed = set(P.getlist("spec_changed"))
-    rows = [{"parameter": a, "requirement": b, "final": c, "reason": r, "changed": str(i) in changed}
+    lines = P.getlist("spec_line")
+    rows = [{"parameter": a, "requirement": b, "final": c, "reason": r, "changed": str(i) in changed,
+             "line": lines[i] if i < len(lines) else ""}
             for i, (a, b, c, r) in enumerate(zip(P.getlist("spec_parameter"), P.getlist("spec_requirement"),
                                                  P.getlist("spec_final"), P.getlist("spec_reason")))]
     return _go(request, wo, lambda: ps.save_spec(wo, request.user, rows, None), "Specification saved.", anchor="spec")

@@ -22,7 +22,7 @@ TICK = ["automation@flow-force.com", "operations@flow-force.com"]
 
 @override_settings(CELERY_TASK_ALWAYS_EAGER=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
                    MEDIA_ROOT=MEDIA, WORK_ORDER_TICK_EMAILS=TICK)
-class SingleWorkOrderTests(TestCase):
+class WOBase(TestCase):
     @classmethod
     def tearDownClass(cls):
         super().tearDownClass()
@@ -83,6 +83,9 @@ class SingleWorkOrderTests(TestCase):
         wo.refresh_from_db()
         return out
 
+
+
+class SingleWorkOrderTests(WOBase):
     # ---------------------------------------------------------------- create / defaults
     def test_create_project_fills_defaults(self):
         wo = self.create()
@@ -96,7 +99,8 @@ class SingleWorkOrderTests(TestCase):
         eng = self.dept(wo, "ENG")
         self.assertIn("Drawings approved by customer", [i.text for i in eng.checks()])
         self.assertTrue(eng.items.get(text="Drawings approved by customer").file_required)
-        self.assertEqual(wo.spec_rows.count(), 7)
+        self.assertEqual(wo.spec_rows.count(), 2 * 4 + 2)          # 4 per item + 2 general
+        self.assertEqual(wo.spec_rows.filter(line__isnull=True).count(), 2)
         self.assertEqual(wo.lines.count(), 2)
         self.assertEqual(wo.customer_contact, "Pak Bambang - Engineering Manager")
         self.assertEqual(wo.pid_table_id, self.table.id)
@@ -142,7 +146,7 @@ class SingleWorkOrderTests(TestCase):
         self.assertFalse(eng.items.filter(text="Hydro test report").exists())
         # PIC + members become assignees
         self.client.post(reverse("work_orders:dept_update", args=[wo.id, eng.id]),
-                         {"pic": self.andi.id, "members": [self.rudi.id], "target_date": "2026-12-01"})
+                         {"pic": f"u{self.andi.id}", "people": [self.andi.id, self.rudi.id], "target_date": "2026-12-01"})
         self.assertEqual(set(wo.assignees.all()), {self.andi, self.rudi})
 
     def test_submit_needs_pic_for_every_department(self):
@@ -184,10 +188,11 @@ class SingleWorkOrderTests(TestCase):
         page = reader.pages[0]
         self.assertGreater(float(page.mediabox.width), float(page.mediabox.height))
         text = "".join(p.extract_text() for p in reader.pages)
-        self.assertIn("WORK ORDER - SPECIFICATIONS", text)
+        self.assertIn("SPECIFICATION PER ITEM", text)
         self.assertIn("FF-QF-WO-01", text)
         self.assertIn("of " + str(len(reader.pages)), text)
-        self.assertNotIn("Approved by", text)                        # draft: no approver shown
+        self.assertIn("Not approved yet", text)                      # draft: no approver name shown
+        self.assertNotIn("Umapathi", text)
         self.issue(wo)
         r = self.client.get(reverse("work_orders:pdf", args=[wo.id]))
         text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages)
@@ -334,8 +339,6 @@ class SingleWorkOrderTests(TestCase):
         self.assertTrue(ps.can_edit_spec(self.spec, wo))
         with self.assertRaises(services.WorkOrderError):
             ps.confirm_spec(wo, self.andi, customer_by="Pak Bambang", customer_date=timezone.localdate(), method="email")
-        with self.assertRaisesMessage(services.WorkOrderError, "Type who confirmed"):
-            ps.confirm_spec(wo, self.spec, customer_by="", customer_date=None, method="")
         ps.confirm_spec(wo, self.spec, customer_by="Pak Bambang - Engineering Manager",
                         customer_date=timezone.localdate(), method="by email")
         wo.refresh_from_db()
@@ -430,7 +433,7 @@ class SingleWorkOrderTests(TestCase):
         self.assertContains(self.client.get(reverse("work_orders:access")), "Spec editor")
 
 
-class StagePeopleAndDragTests(SingleWorkOrderTests):
+class StagePeopleAndDragTests(WOBase):
     """Round 2: people on stages, Not started / In progress / Done, drag & drop, Work/Material, enquiry no, copy."""
 
     def test_people_on_stage_move_it_and_others_cannot(self):
@@ -561,7 +564,7 @@ class StagePeopleAndDragTests(SingleWorkOrderTests):
                                                 subject__contains="Your stages").exists())
 
 
-class DocumentsAndStandardStagesTests(SingleWorkOrderTests):
+class DocumentsAndStandardStagesTests(WOBase):
     def test_add_many_documents_and_confirmation_file(self):
         wo = self.create()
         self.login(self.creator)
@@ -622,3 +625,82 @@ class DocumentsAndStandardStagesTests(SingleWorkOrderTests):
         self.login(self.creator)
         r = self.client.get(reverse("work_orders:detail", args=[wo.id]))
         self.assertNotContains(r, "no login")
+
+
+class Round3Tests(WOBase):
+    """PIC from the team, start/end dates, spec per item, simple confirmation, Workshop / Production."""
+
+    def test_pic_from_team_including_extra_names(self):
+        from .models import WOPerson
+        wo = self.create()
+        ws = self.dept(wo, "WS")
+        self.assertEqual(ps.dept_label(ws.team), "Workshop / Production")
+        heri = WOPerson.objects.get(name="Heri Setiwan")
+        self.login(self.creator)
+        self.client.post(reverse("work_orders:dept_update", args=[wo.id, ws.id]), {
+            "people": [self.rudi.id], "other_people": [heri.id], "pic": f"p{heri.id}",
+            "start_date": "2026-12-02", "target_date": "2026-12-20"})
+        ws.refresh_from_db()
+        self.assertEqual(ws.pic_person, heri)
+        self.assertIsNone(ws.pic)
+        self.assertTrue(ws.has_pic)
+        self.assertEqual(ws.team_names(), ["Rudi"])
+        self.assertEqual((str(ws.start_date), str(ws.target_date)), ("2026-12-02", "2026-12-20"))
+        r = self.client.get(reverse("work_orders:detail", args=[wo.id]))
+        self.assertContains(r, "PIC (from the team)")
+        with self.assertRaisesMessage(services.WorkOrderError, "start date is after"):
+            ps.update_department(wo, self.creator, ws.id, pic_id="", member_ids=[], target_date=ws.start_date,
+                                 start_date=ws.target_date)
+
+    def test_stage_start_defaults_to_previous_end(self):
+        from datetime import date
+        wo = self.create()
+        s1, s2, s3 = list(wo.wo_stages.all()[:3])
+        ps.update_stage(wo, self.creator, s1.id, {"name": s1.name, "target_date": date(2026, 12, 5)})
+        ps.update_stage(wo, self.creator, s2.id, {"name": s2.name, "start_date": date(2026, 12, 5),
+                                                  "target_date": date(2026, 12, 10)})
+        s2.refresh_from_db()
+        self.assertIsNone(s2.start_date)                        # same as previous end -> stays linked
+        ps.update_stage(wo, self.creator, s3.id, {"name": s3.name, "start_date": date(2026, 12, 12),
+                                                  "target_date": date(2026, 12, 20)})
+        st = ps.stage_dates(list(wo.wo_stages.all()))
+        self.assertEqual(st[1].eff_start, date(2026, 12, 5))
+        self.assertTrue(st[1].start_linked)
+        self.assertEqual(st[2].eff_start, date(2026, 12, 12))   # changed by hand
+        ps.update_stage(wo, self.creator, s1.id, {"name": s1.name, "target_date": date(2026, 12, 7)})
+        self.assertEqual(ps.stage_dates(list(wo.wo_stages.all()))[1].eff_start, date(2026, 12, 7))   # follows
+
+    def test_spec_per_item_moves_between_items_and_survives_scope_edit(self):
+        wo = self.create()
+        l1, l2 = list(wo.lines.all())
+        self.login(self.creator)
+        self.client.post(reverse("work_orders:spec_save", args=[wo.id]), {
+            "spec_parameter": ["Material", "Size", "Standards"], "spec_requirement": ["MS", "6 m", "JIS"],
+            "spec_final": ["SS400", "2 x 3 m", "JIS"], "spec_reason": ["", "transport", ""],
+            "spec_line": [str(l2.id), str(l1.id), ""]})
+        groups = {g["key"]: [r.parameter for r in g["rows"]] for g in ps.spec_groups(wo)}
+        self.assertEqual(groups, {str(l1.id): ["Size"], str(l2.id): ["Material"], "": ["Standards"]})
+        # editing the scope keeps the line ids, so the spec stays with its item
+        self.client.post(reverse("work_orders:edit", args=[wo.id]), {
+            "wo_type": "PROJECT", "customer_name": "X", "line_id": [str(l1.id), str(l2.id), ""],
+            "line_desc": ["Support frame (changed)", "Installation", "Painting"], "line_qty": ["1", "1", "1"],
+            "line_unit": ["lot", "lot", "lot"], "line_row": ["", "", ""], "line_type": ["MATERIAL", "WORK", "WORK"]})
+        self.assertEqual(set(wo.lines.values_list("id", flat=True)) >= {l1.id, l2.id}, True)
+        self.assertEqual(wo.spec_rows.get(parameter="Size").line_id, l1.id)
+        # removing an item moves its spec to General
+        self.client.post(reverse("work_orders:edit", args=[wo.id]), {
+            "wo_type": "PROJECT", "customer_name": "X", "line_id": [str(l2.id)], "line_desc": ["Installation"],
+            "line_qty": ["1"], "line_unit": ["lot"], "line_row": [""], "line_type": ["WORK"]})
+        self.assertIsNone(wo.spec_rows.get(parameter="Size").line_id)
+        r = self.client.get(reverse("work_orders:detail", args=[wo.id]))
+        self.assertContains(r, "Item 1: Installation")
+        self.assertNotContains(r, "Customer contact")
+
+    def test_simple_confirmation_optional_fields(self):
+        wo = self.create()
+        self.issue(wo)
+        self.login(self.spec)
+        self.client.post(reverse("work_orders:spec_confirm", args=[wo.id]), {})
+        wo.refresh_from_db()
+        self.assertEqual(wo.spec_status, WorkOrder.SPEC_CONFIRMED)
+        self.assertEqual(wo.spec_customer_date, timezone.localdate())

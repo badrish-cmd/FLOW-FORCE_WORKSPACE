@@ -374,6 +374,7 @@ class WOStage(models.Model):
     name = models.CharField(max_length=255)
     description = models.CharField(max_length=255, blank=True)
     teams = models.JSONField(default=list, blank=True, help_text="Team codes responsible, e.g. ['ENG', 'WS']")
+    start_date = models.DateField(null=True, blank=True, help_text="Empty = the previous stage's end date")
     target_date = models.DateField(null=True, blank=True)
     done = models.BooleanField(default=False)
     done_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
@@ -412,11 +413,32 @@ class WODepartment(models.Model):
     team = models.ForeignKey(Team, on_delete=models.PROTECT, related_name="+")
     position = models.PositiveIntegerField(default=0)
     pic = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    pic_person = models.ForeignKey("WOPerson", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                   help_text="PIC from the extra names list (when not a workspace employee)")
     members = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="+")
-    target_date = models.DateField(null=True, blank=True)
+    other_members = models.ManyToManyField("WOPerson", blank=True, related_name="+")
+    start_date = models.DateField(null=True, blank=True)
+    target_date = models.DateField(null=True, blank=True, help_text="End date")
 
     class Meta:
         ordering = ["position", "id"]
+
+    @property
+    def has_pic(self):
+        return bool(self.pic_id or self.pic_person_id)
+
+    @property
+    def pic_label(self):
+        if self.pic:
+            n = self.pic.full_name or self.pic.email
+            return f"{n} - {self.pic.designation}" if getattr(self.pic, "designation", "") else n
+        return str(self.pic_person) if self.pic_person else ""
+
+    def team_names(self):
+        """Team (without the PIC), workspace users first."""
+        out = [m.full_name or m.email for m in self.members.all() if m.id != self.pic_id]
+        out += [p.name for p in self.other_members.all() if p.id != self.pic_person_id]
+        return out
 
     def tasks(self):
         return [i for i in self.items.all() if i.kind == WOItem.KIND_TASK]
@@ -443,6 +465,7 @@ class WOItem(models.Model):
     position = models.PositiveIntegerField(default=0)
     text = models.CharField(max_length=255)
     assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    start_date = models.DateField(null=True, blank=True)
     target_date = models.DateField(null=True, blank=True)
     file_required = models.BooleanField(default=False)
     state = models.CharField(max_length=10, choices=STATE_CHOICES, default=STATE_OPEN, db_index=True)
@@ -486,6 +509,8 @@ class SpecRow(models.Model):
     """Page 2 - A: customer requirement vs final confirmed specification."""
     work_order = models.ForeignKey(WorkOrder, on_delete=models.CASCADE, related_name="spec_rows")
     position = models.PositiveIntegerField(default=0)
+    line = models.ForeignKey("WorkOrderLine", null=True, blank=True, on_delete=models.SET_NULL, related_name="spec_rows",
+                             help_text="Scope item this row belongs to (empty = General, applies to all items)")
     parameter = models.CharField(max_length=120)
     requirement = models.TextField(blank=True)
     final = models.TextField(blank=True)
