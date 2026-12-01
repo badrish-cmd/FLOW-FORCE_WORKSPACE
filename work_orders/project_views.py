@@ -13,7 +13,11 @@ from . import pid as pid_svc
 from . import project_defaults as D
 from . import project_services as ps
 from . import services
-from .models import Team, WOItem, WorkOrder
+import json
+
+from django.http import JsonResponse
+
+from .models import Team, WOItem, WOPerson, WorkOrder
 from .views import _ctx, _get
 
 
@@ -39,15 +43,23 @@ def _header_post(P):
     data["project_manager"] = P.get("project_manager", "")
     data["wo_type"] = P.get("wo_type", "")
     data["reference"] = P.get("reference", "")
-    lines = [{"description": desc, "qty": _dec(qty), "unit": unit, "row_id": int(row) if row.isdigit() else None}
-             for desc, qty, unit, row in zip(P.getlist("line_desc"), P.getlist("line_qty"), P.getlist("line_unit"),
-                                             P.getlist("line_row"))]
+    types = P.getlist("line_type")
+    lines = [{"description": desc, "qty": _dec(qty), "unit": unit, "row_id": int(row) if row.isdigit() else None,
+              "line_type": types[i] if i < len(types) else "MATERIAL"}
+             for i, (desc, qty, unit, row) in enumerate(zip(P.getlist("line_desc"), P.getlist("line_qty"),
+                                                            P.getlist("line_unit"), P.getlist("line_row")))]
     return data, lines
 
 
 def _form(request, wo, p):
     return render(request, "work_orders/project_form.html", _ctx(
-        request, wo=wo, p=p, types=D.TYPES, employees=services.employees(), recent_pids=pid_svc.recent_pids()))
+        request, wo=wo, p=p, types=D.TYPES, employees=services.employees(), recent_pids=pid_svc.recent_pids(),
+        copy_sources=ps.copy_sources()[:200]))
+
+
+def _copy_src(v):
+    v = str(v or "").strip()
+    return ps.copy_sources().filter(pk=int(v)).first() if v.isdigit() else None
 
 
 @login_required
@@ -63,25 +75,32 @@ def create(request):
             for f in request.FILES.getlist("files"):
                 services.validate_file(f)
             wo = ps.create(request.user, wo_type=data["wo_type"], pid=pid, is_internal=internal,
-                           reference=data["reference"], data=data, lines=lines, pid_head=head)
+                           reference=data["reference"], data=data, lines=lines, pid_head=head,
+                           copy_from=_copy_src(request.POST.get("copy_from")))
             services._add_files(wo, request.FILES.getlist("files"), request.user)
         except services.WorkOrderError as e:
             messages.error(request, str(e))
-            p = dict(data, pid=pid, internal=internal, lines=lines, step=2)
+            p = dict(data, pid=pid, internal=internal, lines=lines, step=2, copy_from=request.POST.get("copy_from", ""))
             return _form(request, None, p)
-        messages.success(request, "Draft created with the default stages, departments and checklist for "
-                                  f"{wo.type_label}. Add or remove what this job needs, then send it to the GM.")
+        if request.POST.get("copy_from"):
+            messages.success(request, "Draft created - stages, people, tasks and checklist copied. Check them, then "
+                                      "send it to the GM.")
+        else:
+            messages.success(request, "Draft created with all stages and the default departments and checklist for "
+                                      f"{wo.type_label}. Delete what this job doesn't need, then send it to the GM.")
         return redirect("work_orders:detail", wo.pk)
     pid = request.GET.get("pid", "").strip()
     wo_type = request.GET.get("type", D.TYPE_PROJECT)
+    copy_from = request.GET.get("copy_from", "")
     if request.GET.get("internal") == "1":
         p = {"step": 2, "internal": True, "reference": request.GET.get("ref", "").strip(), "pid": "INT",
-             "customer_name": "PT. Flow Force Indonesia", "wo_type": wo_type, "lines": [{"description": ""}]}
+             "customer_name": "PT. Flow Force Indonesia", "wo_type": wo_type, "lines": [{"description": ""}],
+             "copy_from": copy_from}
         return _form(request, None, p)
     if pid:
         head = pid_svc.load_pid(pid)
         if head:
-            head.update({"step": 2, "wo_type": wo_type, "project_manager": str(request.user.id)})
+            head.update({"step": 2, "wo_type": wo_type, "project_manager": str(request.user.id), "copy_from": copy_from})
             if (head.get("kind") or "").upper().startswith("SUPPL") and "type" not in request.GET:
                 head["wo_type"] = D.TYPE_SUPPLY
             return _form(request, None, head)
@@ -110,8 +129,8 @@ def edit(request, pk):
     p.update({"step": 2, "pid": wo.pid, "internal": wo.is_internal, "reference": wo.reference, "wo_type": wo.wo_type,
               "order_date": wo.order_date, "required_by": wo.required_by,
               "project_manager": str(wo.project_manager_id or ""),
-              "lines": [{"description": l.description, "qty": l.qty, "unit": l.unit, "row_id": l.source_row_id}
-                        for l in wo.lines.all()]})
+              "lines": [{"description": l.description, "qty": l.qty, "unit": l.unit, "row_id": l.source_row_id,
+                         "line_type": l.line_type} for l in wo.lines.all()]})
     return _form(request, wo, p)
 
 
@@ -126,7 +145,7 @@ def detail(request, wo):
         for it in dp.all_items:
             it.department = dp  # avoid queries
             it.can_tick = ps.can_tick(u, it)
-    stages = list(wo.wo_stages.select_related("done_by"))
+    stages = list(wo.wo_stages.select_related("done_by", "started_by").prefetch_related("people", "other_people"))
     for st in stages:
         st.work_order = wo
         st.can_mark = ps.can_mark_stage(u, st)
@@ -137,6 +156,7 @@ def detail(request, wo):
         spec_rows=wo.spec_rows.all(), ref_docs=wo.ref_docs.all(), editing=editing,
         free_teams=Team.objects.filter(is_active=True).exclude(pk__in=used), all_teams=Team.objects.filter(is_active=True),
         employees=services.employees(), dept_labels=ps.DEPT_LABELS,
+        other_people=WOPerson.objects.filter(is_active=True),
         attachments=wo.attachments.select_related("uploaded_by"), notes_list=wo.progress_notes.select_related("author"),
         events=wo.events.select_related("user")[:80], revisions=wo.revisions.all(),
         can_submit=editing, can_delete=services.can_delete(u, wo),
@@ -171,10 +191,10 @@ def _go(request, wo, fn, ok=None, anchor=""):
 def stage_add(request, pk):
     wo = _get(request, pk)
     P = request.POST
-    return _go(request, wo, lambda: ps.add_stage(wo, request.user, {"name": P.get("name"), "description": P.get("description"),
-                                                                     "teams": P.getlist("teams"),
-                                                                     "target_date": _date(P.get("target_date"))}),
-               anchor="workflow")
+    return _go(request, wo, lambda: ps.add_stage(wo, request.user, {
+        "name": P.get("name"), "description": P.get("description"), "teams": P.getlist("teams"),
+        "target_date": _date(P.get("target_date")), "people": P.getlist("people"),
+        "other_people": P.getlist("other_people")}), anchor="workflow")
 
 
 @login_required
@@ -186,16 +206,51 @@ def stage_update(request, pk, stage_id):
         return _go(request, wo, lambda: ps.delete_stage(wo, request.user, stage_id), anchor="workflow")
     return _go(request, wo, lambda: ps.update_stage(wo, request.user, stage_id, {
         "name": P.get("name"), "description": P.get("description"), "teams": P.getlist("teams"),
-        "target_date": _date(P.get("target_date"))}), anchor="workflow")
+        "target_date": _date(P.get("target_date")), "people": P.getlist("people"),
+        "other_people": P.getlist("other_people")}), anchor=f"stage-{stage_id}")
 
 
 @login_required
 @require_POST
 def stage_done(request, pk, stage_id):
     wo = _get(request, pk)
+    nxt = request.POST.get("next")
     if request.POST.get("reopen") == "1":
-        return _go(request, wo, lambda: ps.reopen_stage(wo, request.user, stage_id), anchor="workflow")
-    return _go(request, wo, lambda: ps.mark_stage(wo, request.user, stage_id), anchor="workflow")
+        resp = _go(request, wo, lambda: ps.reopen_stage(wo, request.user, stage_id), anchor="workflow")
+    elif request.POST.get("action") == "start":
+        resp = _go(request, wo, lambda: ps.start_stage(wo, request.user, stage_id), anchor="workflow")
+    else:
+        resp = _go(request, wo, lambda: ps.mark_stage(wo, request.user, stage_id), anchor="workflow")
+    return redirect("work_orders:my_tasks") if nxt == "my" else resp
+
+
+def _ids(request):
+    try:
+        return [int(i) for i in json.loads(request.body or b"{}").get("ids", [])]
+    except (ValueError, TypeError, AttributeError):
+        return []
+
+
+@login_required
+@require_POST
+def stage_reorder(request, pk):
+    wo = _get(request, pk)
+    try:
+        ps.reorder_stages(wo, request.user, _ids(request))
+    except services.WorkOrderError as e:
+        return JsonResponse({"ok": False, "error": str(e)}, status=400)
+    return JsonResponse({"ok": True, "numbers": {s.id: s.number for s in wo.wo_stages.all()}})
+
+
+@login_required
+@require_POST
+def item_reorder(request, pk, dept_id):
+    wo = _get(request, pk)
+    try:
+        ps.reorder_items(wo, request.user, dept_id, _ids(request))
+    except (services.WorkOrderError, Exception) as e:
+        return JsonResponse({"ok": False, "error": str(e)}, status=400)
+    return JsonResponse({"ok": True})
 
 
 # ---------------------------------------------------------------- departments

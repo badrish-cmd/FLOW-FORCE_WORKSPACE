@@ -156,6 +156,7 @@ class WorkOrder(models.Model):
     layout = models.CharField(max_length=10, choices=LAYOUT_CHOICES, default=LAYOUT_PROJECT, db_index=True)
     wo_type = models.CharField(max_length=10, blank=True, help_text="Project / Supply / Service")
     customer_contact = models.CharField(max_length=255, blank=True, help_text="Name - designation")
+    enquiry_no = models.CharField(max_length=255, blank=True, help_text="Enquiry number (LIST PID: ENQUIRY_NO)")
     project_manager = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                         related_name="+")
     spec_status = models.CharField(max_length=10, choices=SPEC_CHOICES, default=SPEC_PENDING)
@@ -264,6 +265,10 @@ class WorkOrderLine(models.Model):
     rate = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
     discount = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
     source_row_id = models.IntegerField(null=True, blank=True)
+    TYPE_MATERIAL = "MATERIAL"
+    TYPE_WORK = "WORK"
+    TYPE_CHOICES = [(TYPE_MATERIAL, "Material"), (TYPE_WORK, "Work")]
+    line_type = models.CharField(max_length=10, choices=TYPE_CHOICES, default=TYPE_MATERIAL)
 
     class Meta:
         ordering = ["position", "id"]
@@ -342,8 +347,27 @@ class Event(models.Model):
 
 # ------------------------------------------------------------------ single (landscape) work order
 
+class WOPerson(models.Model):
+    """A person who can be put on a stage but has no workspace login (e.g. site / workshop staff)."""
+    name = models.CharField(max_length=120)
+    designation = models.CharField(max_length=120, blank=True)
+    email = models.EmailField(blank=True, help_text="Optional - gets the stage mail when a work order is issued")
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} - {self.designation}" if self.designation else self.name
+
+
 class WOStage(models.Model):
-    """Project workflow stage on a single work order. The team marks it done by hand."""
+    """Project workflow stage on a single work order: people on it move it Not started -> In progress -> Done."""
+    STATUS_NOT_STARTED = "NOT_STARTED"
+    STATUS_IN_PROGRESS = "IN_PROGRESS"
+    STATUS_DONE = "DONE"
+    STATUS_CHOICES = [(STATUS_NOT_STARTED, "Not started"), (STATUS_IN_PROGRESS, "In progress"), (STATUS_DONE, "Done")]
     work_order = models.ForeignKey(WorkOrder, on_delete=models.CASCADE, related_name="wo_stages")
     position = models.PositiveIntegerField(default=0)
     number = models.PositiveIntegerField(default=0)
@@ -354,9 +378,24 @@ class WOStage(models.Model):
     done = models.BooleanField(default=False)
     done_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     done_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_NOT_STARTED)
+    started_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    started_at = models.DateTimeField(null=True, blank=True)
+    people = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="+")
+    other_people = models.ManyToManyField(WOPerson, blank=True, related_name="stages")
 
     class Meta:
         ordering = ["position", "number", "id"]
+
+    @property
+    def people_names(self):
+        """Name - designation of everyone on the stage (workspace users first)."""
+        out = []
+        for u in self.people.all():
+            n = u.full_name or u.email
+            out.append(f"{n} - {u.designation}" if getattr(u, "designation", "") else n)
+        out += [str(p) for p in self.other_people.all()]
+        return out
 
     @property
     def teams_label(self):

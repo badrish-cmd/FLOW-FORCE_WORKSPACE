@@ -20,7 +20,11 @@
                 <span class="rounded bg-slate-800 px-1.5 text-[10px] font-semibold text-white">STAGE {{ st.number }}</span>
                 <span class="flex-1">{{ st.name }}</span>
                 <span class="text-xs {% if st.is_overdue %}font-semibold text-red-600{% else %}text-slate-500{% endif %}">{{ st.target_date|date:"d/m/Y"|default:"" }}</span>
-                {% if st.can_mark %}<form method="post" action="{% url 'work_orders:stage_done' g.wo.id st.id %}" onsubmit="return confirm('Mark stage {{ st.number }} as completed?')">{% csrf_token %}<button class="btn-s bg-emerald-600 text-white">Mark stage done</button></form>{% endif %}
+                {% if st.status == 'IN_PROGRESS' %}<span class="rounded-full bg-blue-100 px-2 text-[11px] font-semibold text-blue-800">In progress</span>{% else %}<span class="rounded-full bg-slate-100 px-2 text-[11px] font-semibold text-slate-600">Not started</span>{% endif %}
+                {% if st.can_mark %}
+                    {% if st.status == 'NOT_STARTED' %}<form method="post" action="{% url 'work_orders:stage_done' g.wo.id st.id %}">{% csrf_token %}<input type="hidden" name="action" value="start"><input type="hidden" name="next" value="my"><button class="btn-s bg-blue-600 text-white">Start</button></form>{% endif %}
+                    <form method="post" action="{% url 'work_orders:stage_done' g.wo.id st.id %}" onsubmit="return confirm('Mark stage {{ st.number }} as done?')">{% csrf_token %}<input type="hidden" name="next" value="my"><button class="btn-s bg-emerald-600 text-white">Done</button></form>
+                {% endif %}
             </div>
             {% endfor %}
             {% for it in g.items %}

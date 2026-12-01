@@ -41,12 +41,18 @@ def issue_work_order(wo_id):
                + (" Tick your tasks in the workspace as you finish them." if wo.is_project else ""))
     assignees = list(wo.assignees.filter(is_active=True))
     services.notify(assignees, f"New work order: {wo.number}", message, wo)
+    stage_lines = {}
+    if wo.is_project:
+        from .project_services import stage_mail_on_issue
+        stage_lines = stage_mail_on_issue(wo)
     for u in assignees:
         if not u.email:
             continue
         html = render_to_string("work_orders/email.html", {"name": u.full_name or u.email, "title": title,
                                                            "message": message, "wo": wo, "url": url,
-                                                           "files": [n for n, _ in files], "linked": linked})
+                                                           "files": [n for n, _ in files], "linked": linked,
+                                                           "lines": stage_lines.get(u.id, []),
+                                                           "lines_title": "Your stages on this work order:"})
         subject = (f"[Flow-Force] Work Order {wo.number} - Internal - {wo.reference}" if wo.is_internal
                    else f"[Flow-Force] Work Order {wo.number} - PID {wo.pid} - {wo.customer_name}")[:255]
         log = EmailLog.objects.create(recipient_email=u.email, subject=subject, body=html,

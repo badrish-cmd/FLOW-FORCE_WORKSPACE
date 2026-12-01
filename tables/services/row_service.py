@@ -54,9 +54,10 @@ class RowService:
             name_field_name = "CUSTOMER_NAME"
         elif is_list_pid:
             due_date_str = cells_data.get("DUE_DATE_FLOW_FORCE") or cells_data.get("DUE_DATE_CUSTOMER")
-            task_name = cells_data.get("ENQUIRY_NO/QUOTATION_NO") or cells_data.get("ENQUIRY_NO") or cells_data.get("PID") or "Unnamed"
+            task_name = (cells_data.get("ENQUIRY_NO/QUOTATION_NO") or cells_data.get("ENQUIRY_NO")
+                         or cells_data.get("QUOTATION_NO") or cells_data.get("PID") or "Unnamed")
             date_field_name = "DUE_DATE_FLOW_FORCE"
-            name_field_name = "ENQUIRY_NO/QUOTATION_NO"
+            name_field_name = "ENQUIRY_NO/QUOTATION_NO" if "ENQUIRY_NO/QUOTATION_NO" in cells_data else "ENQUIRY_NO"
         elif is_personal:
             due_date_str = None
             task_name = "Personal Task"

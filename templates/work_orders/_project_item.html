@@ -1,5 +1,6 @@
-<div class="border-b border-slate-50 py-1.5 text-sm last:border-0" x-data="{ open: false, na: false, edit: false }">
+<div data-id="{{ it.id }}" class="border-b border-slate-50 py-1.5 text-sm last:border-0" x-data="{ open: false, na: false, edit: false }">
     <div class="flex flex-wrap items-center gap-2">
+        {% if editing %}<span class="drag cursor-grab text-slate-300 hover:text-slate-600" title="Drag to move"><i class="fas fa-grip-vertical"></i></span>{% endif %}
         {% if it.state == 'DONE' %}<span class="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-600 bg-emerald-600 text-white"><i class="fas fa-check text-[10px]"></i></span>
         {% elif it.state == 'NA' %}<span class="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-slate-300 bg-slate-100 text-[9px] font-bold text-slate-500">N/A</span>
         {% else %}<span class="h-5 w-5 shrink-0 rounded border {% if it.is_overdue %}border-red-400{% else %}border-slate-400{% endif %}"></span>{% endif %}

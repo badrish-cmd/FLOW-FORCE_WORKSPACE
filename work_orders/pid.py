@@ -5,7 +5,8 @@ from decimal import Decimal, InvalidOperation
 from django.conf import settings
 
 COLS = {
-    "sno": "S_NO", "pid": "PID", "enquiry": "ENQUIRY_NO/QUOTATION_NO", "so": "SALES_ORDER", "po": "CUSTOMER PO",
+    "sno": "S_NO", "pid": "PID", "enquiry": "ENQUIRY_NO", "quotation": "QUOTATION_NO",
+    "combined": "ENQUIRY_NO/QUOTATION_NO", "so": "SALES_ORDER", "po": "CUSTOMER PO",
     "date": "DATE", "company": "COMPANY_NAME", "desc_q": "DESCRIPTION_AS_QUOTATION", "desc_po": "DESCRIPTION_AS_PO",
     "qty": "QTY", "unit": "UNIT_MEASUREMENT", "due_customer": "DUE_DATE_CUSTOMER", "due_ff": "DUE_DATE_FLOW_FORCE",
     "kind": "SUPPLY/PROJECT", "invoice_address": "INVOICE_ADDRESS", "delivery_address": "DELIVERY_ADDRESS",
@@ -130,12 +131,17 @@ def load_pid(pid):
             i += 1
     data = _values(table, cols, picked, list(COLS))
     first = data.get(picked[0], {})
+    clean = lambda v: "" if _s(v) in ("0", "-", "/") else _s(v)
+    enq, quo = clean(first.get("enquiry")), clean(first.get("quotation"))
+    if not enq and not quo and clean(first.get("combined")):      # table not split yet
+        from tables.enq_split import split_enquiry_quotation
+        enq, quo = split_enquiry_quotation(clean(first.get("combined")))
     head = {
         "pid": pid, "table_id": table.id, "row_ids": picked,
         "customer_name": _s(first.get("company")), "invoice_address": _s(first.get("invoice_address")),
         "delivery_address": _s(first.get("delivery_address")), "order_date": _date(first.get("date")),
         "required_by": _date(first.get("due_ff")) or _date(first.get("due_customer")),
-        "customer_po": _s(first.get("po")), "quotation_no": "" if _s(first.get("enquiry")) in ("0", "-") else _s(first.get("enquiry")),
+        "customer_po": _s(first.get("po")), "enquiry_no": enq, "quotation_no": quo,
         "sales_order_no": _s(first.get("so")), "kind": _s(first.get("kind")),
     }
     lines = []

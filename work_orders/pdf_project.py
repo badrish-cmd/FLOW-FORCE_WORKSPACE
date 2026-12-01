@@ -47,6 +47,8 @@ S = {
     "thc": _st("thc", fontSize=7.5, leading=9, textColor=colors.white, alignment=TA_CENTER),
     "c": _st("c", alignment=TA_CENTER), "cs": _st("cs", fontSize=6.5, leading=8, alignment=TA_CENTER, textColor=GREY),
     "lbl": _st("lbl", fontSize=7, leading=8.5, textColor=GREY),
+    "dl": _st("dl", fontSize=9, leading=11.5),
+    "tag": _st("tag", fontName="Helvetica-Bold", fontSize=6.5, leading=8, alignment=TA_CENTER),
 }
 
 
@@ -193,48 +195,58 @@ def _page1(wo, depts, stages):
     first = ("Internal ref", wo.reference) if wo.is_internal else ("PID / JOB No", wo.pid)
     info = [
         (first[0], first[1], "Customer", wo.customer_name, "Customer PO No", wo.customer_po, "Issue date", issue),
-        ("Quotation / ENQ", wo.quotation_no, "Customer contact", wo.customer_contact, "PO date", d(wo.order_date),
+        ("Enquiry No", wo.enquiry_no, "Quotation No", wo.quotation_no, "PO date", d(wo.order_date),
          "Required by", d(wo.required_by)),
-        ("Sales Order", wo.sales_order_no, "Delivery method", wo.delivery_method, "Project manager",
+        ("Sales Order", wo.sales_order_no, "Customer contact", wo.customer_contact, "Project manager",
          person(wo.project_manager), "Title", wo.title),
     ]
     rows = [[P(a, "lbl"), P(e(b) or "-", "b"), P(c, "lbl"), P(e(dd) or "-", "b"), P(f, "lbl"), P(e(g) or "-", "b"),
              P(h, "lbl"), P(e(i) or "-", "b")] for a, b, c, dd, f, g, h, i in info]
-    rows.append([P("Invoice address", "lbl"), P(e(wo.invoice_address) or "-"), "", "", P("Delivery address", "lbl"),
-                 P(e(wo.delivery_address) or "-"), "", ""])
+    delivery = [P('<font color="#92400e"><b>DELIVERY TO</b></font>', "lbl"), Spacer(1, 1 * mm),
+                P(f"<b>{e(wo.delivery_address) or '-'}</b>", "dl"), Spacer(1, 1.2 * mm),
+                P(f'<font color="#92400e">Delivery method:</font> <b>{e(wo.delivery_method) or "-"}</b>', "dl")]
+    rows.append([P("Invoice address", "lbl"), P(e(wo.invoice_address) or "-"), "", "", delivery, "", "", ""])
     q = (W - 96 * mm) / 4
     it = Table(rows, colWidths=[24 * mm, q + 14 * mm, 22 * mm, q, 24 * mm, q, 26 * mm, q - 14 * mm])
     it.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, LINE), ("INNERGRID", (0, 0), (-1, -1), 0.3, LINE),
                             ("BACKGROUND", (0, 0), (0, -1), SOFT), ("BACKGROUND", (2, 0), (2, -2), SOFT),
-                            ("BACKGROUND", (4, 0), (4, -1), SOFT), ("BACKGROUND", (6, 0), (6, -2), SOFT),
-                            ("SPAN", (1, 3), (3, 3)), ("SPAN", (5, 3), (7, 3)), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                            ("TOPPADDING", (0, 0), (-1, -1), 1.8), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8)]))
+                            ("BACKGROUND", (4, 0), (4, -2), SOFT), ("BACKGROUND", (6, 0), (6, -2), SOFT),
+                            ("SPAN", (1, 3), (3, 3)), ("SPAN", (4, 3), (7, 3)), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                            ("BACKGROUND", (4, 3), (7, 3), colors.HexColor("#fffbeb")),
+                            ("BOX", (4, 3), (7, 3), 1.2, colors.HexColor("#f59e0b")),
+                            ("TOPPADDING", (0, 0), (-1, -1), 1.8), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8),
+                            ("TOPPADDING", (4, 3), (7, 3), 4), ("BOTTOMPADDING", (4, 3), (7, 3), 4),
+                            ("LEFTPADDING", (4, 3), (7, 3), 5)]))
     story += [it, Spacer(1, 1.0 * mm)]
 
     # 1. scope
     story.append(section("1.  SCOPE OF WORK / ITEMS"))
-    data = [[P("#", "thc"), P("Item & Description", "th"), P("Qty", "thc"), P("Unit", "thc")]]
+    data = [[P("#", "thc"), P("Type", "thc"), P("Item & Description", "th"), P("Qty", "thc"), P("Unit", "thc")]]
     for n, ln in enumerate(wo.lines.all(), 1):
         qty = "" if ln.qty is None else f"{ln.qty:,.3f}".rstrip("0").rstrip(".")
-        data.append([P(str(n), "c"), P(e(ln.description)), P(qty or "-", "c"), P(e(ln.unit) or "-", "c")])
+        tag = ('<font color="#3730a3">WORK</font>' if ln.line_type == "WORK" else '<font color="#115e59">MATERIAL</font>')
+        data.append([P(str(n), "c"), P(tag, "tag"), P(e(ln.description)), P(qty or "-", "c"), P(e(ln.unit) or "-", "c")])
     if len(data) == 1:
-        data.append([P("-", "c"), P("-"), P("-", "c"), P("-", "c")])
-    t = Table(data, colWidths=[8 * mm, W - 8 * mm - 40 * mm, 20 * mm, 20 * mm], repeatRows=1)
+        data.append([P("-", "c"), P("-", "c"), P("-"), P("-", "c"), P("-", "c")])
+    t = Table(data, colWidths=[8 * mm, 18 * mm, W - 26 * mm - 40 * mm, 20 * mm, 20 * mm], repeatRows=1)
     t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), HEAD), ("LINEBELOW", (0, 1), (-1, -1), 0.3, LINE),
                            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 1.5),
                            ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5)]))
     story += [t, Spacer(1, 1.0 * mm)]
 
     # 2. workflow
-    story.append(section("2.  PROJECT WORKFLOW  (ticked when the stage is completed · responsible team · target date)"))
+    story.append(section("2.  PROJECT WORKFLOW  (ticked when done · people on the stage · target date)"))
     half = W / 2
 
     def stage_cell(st):
         if st is None:
             return ""
-        c = Table([[Box(st.done), P(f"<b>{st.number}</b>", "b"), [P(f"<b>{e(st.name)}</b>"), P(e(st.description), "s")],
-                    P(e(st.teams_label) or "-", "c"), P(d(st.target_date), "c")]],
-                  colWidths=[5 * mm, 6 * mm, half - 51 * mm, 20 * mm, 20 * mm])
+        status = (' <font size="6" color="#1d4ed8"><b>IN PROGRESS</b></font>' if st.status == "IN_PROGRESS" else "")
+        names = st.people_names
+        c = Table([[Box(st.status == "DONE"), P(f"<b>{st.number}</b>", "b"),
+                    [P(f"<b>{e(st.name)}</b>{status}"), P(e(st.description), "s")],
+                    P(e(", ".join(names)) if names else '<font color="#9ca3af">-</font>', "s"), P(d(st.target_date), "c")]],
+                  colWidths=[5 * mm, 6 * mm, half - 71 * mm, 42 * mm, 18 * mm])
         c.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 2),
                                ("RIGHTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 0), (-1, -1), 1),
                                ("BOTTOMPADDING", (0, 0), (-1, -1), 1)]))
@@ -307,9 +319,9 @@ def _page2(wo, depts):
     story += [head, Spacer(1, 1.2 * mm)]
     first = ("Internal ref", wo.reference) if wo.is_internal else ("PID / JOB No", wo.pid)
     ref = Table([[P(first[0], "lbl"), P(e(first[1]) or "-", "b"), P("Customer", "lbl"), P(e(wo.customer_name) or "-", "b"),
-                  P("Customer PO No", "lbl"), P(e(wo.customer_po) or "-", "b"), P("Quotation / ENQ", "lbl"),
-                  P(e(wo.quotation_no) or "-", "b")]],
-                colWidths=[22 * mm, 22 * mm, 20 * mm, 52 * mm, 26 * mm, 30 * mm, 26 * mm, W - 198 * mm])
+                  P("Customer PO No", "lbl"), P(e(wo.customer_po) or "-", "b"), P("Enquiry / Quotation No", "lbl"),
+                  P(" / ".join(e(x) for x in (wo.enquiry_no, wo.quotation_no) if x) or "-", "b")]],
+                colWidths=[22 * mm, 22 * mm, 20 * mm, 52 * mm, 26 * mm, 30 * mm, 34 * mm, W - 206 * mm])
     ref.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, LINE), ("INNERGRID", (0, 0), (-1, -1), 0.3, LINE),
                              ("BACKGROUND", (0, 0), (0, 0), SOFT), ("BACKGROUND", (2, 0), (2, 0), SOFT),
                              ("BACKGROUND", (4, 0), (4, 0), SOFT), ("BACKGROUND", (6, 0), (6, 0), SOFT),
@@ -405,7 +417,7 @@ def render_project_pdf(wo):
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm, topMargin=6 * mm,
                             bottomMargin=9 * mm, title=f"Work Order {wo.number or 'DRAFT'}", author=COMPANY)
     depts = list(wo.departments.select_related("team", "pic").prefetch_related("members", "items"))
-    stages = list(wo.wo_stages.all())
+    stages = list(wo.wo_stages.prefetch_related("people", "other_people"))
     story = _page1(wo, depts, stages) + _page2(wo, depts)
     doc.build(story, canvasmaker=_canvas_maker(wo))
     return buf.getvalue()

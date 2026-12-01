@@ -411,6 +411,17 @@ def wo_pdf(request, pk):
 def team_access(request):
     if not services.is_admin(request.user):
         return _forbid("Only Admins and Super Admins can manage access.")
+    if request.method == "POST" and request.POST.get("person_action"):
+        from .project_services import save_person
+        P = request.POST
+        try:
+            p = save_person(request.user, person_id=P.get("person_id") or None, name=P.get("name", ""),
+                            designation=P.get("designation", ""), email=P.get("email", ""),
+                            delete=P.get("person_action") == "delete")
+            messages.success(request, f"{p.name} {'removed' if P.get('person_action') == 'delete' else 'saved'}.")
+        except services.WorkOrderError as e:
+            messages.error(request, str(e))
+        return redirect(reverse("work_orders:access") + "#people")
     if request.method == "POST":
         target = get_object_or_404(User, pk=request.POST.get("user_id"))
         if request.POST.get("set_designation") == "1":
@@ -437,5 +448,6 @@ def team_access(request):
                      "level": services.LEVEL_ADMIN if admin else (a.level if a else ""),
                      "granted_by": a.granted_by if a else None, "updated_at": a.updated_at if a else None})
     rows.sort(key=lambda r: (0 if r["admin"] else 1 if r["level"] else 2, (r["user"].full_name or r["user"].email).lower()))
+    from .models import WOPerson
     return render(request, "work_orders/access.html", _ctx(
-        request, rows=rows, q=q, changes=WorkOrderAccessChange.objects.select_related("user", "changed_by")[:30]))
+        request, people=WOPerson.objects.filter(is_active=True), rows=rows, q=q, changes=WorkOrderAccessChange.objects.select_related("user", "changed_by")[:30]))

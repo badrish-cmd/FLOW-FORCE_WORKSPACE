@@ -67,7 +67,7 @@ class WorkOrderTests(TestCase):
         row({"S_NO": 4439, "PID": "1931", "CUSTOMER PO": "SCITKN/2611/0016", "COMPANY_NAME": "PT. SUPERSONIC",
              "DESCRIPTION_AS_PO": "Rebuild kit", "QTY": "2", "UNIT_MEASUREMENT": "unit"})
         row({"S_NO": 4440, "PID": "1932", "CUSTOMER PO": "5500625363", "COMPANY_NAME": "PT. CHEIL JEDANG INDONESIA",
-             "ENQUIRY_NO/QUOTATION_NO": "0", "DATE": "2026-11-19", "DESCRIPTION_AS_PO": "2224617 - LANTERN RING",
+             "ENQUIRY_NO": "ENQ/2026/11/2700", "QUOTATION_NO": "FFI_26000280", "DATE": "2026-11-19", "DESCRIPTION_AS_PO": "2224617 - LANTERN RING",
              "QTY": "4", "UNIT_MEASUREMENT": "each", "DUE_DATE_FLOW_FORCE": "2026-12-20", "SUPPLY/PROJECT": "SUPPLY",
              "INVOICE_ADDRESS": "Desa Jati Gedong, Jombang", "DELIVERY_ADDRESS": "Jombang plant"})
         row({"S_NO": 4441, "PID": "1932", "CUSTOMER PO": "5500625363", "COMPANY_NAME": "PT. CHEIL JEDANG INDONESIA",
@@ -96,7 +96,8 @@ class WorkOrderTests(TestCase):
         head = pid_svc.load_pid("1932")
         self.assertEqual(head["customer_name"], "PT. CHEIL JEDANG INDONESIA")
         self.assertEqual(head["customer_po"], "5500625363")
-        self.assertEqual(head["quotation_no"], "")          # "0" in LIST PID = none
+        self.assertEqual(head["enquiry_no"], "ENQ/2026/11/2700")
+        self.assertEqual(head["quotation_no"], "FFI_26000280")
         self.assertEqual(head["required_by"], date(2026, 12, 20))
         self.assertEqual([l["description"] for l in head["lines"]],
                          ["2224617 - LANTERN RING", "2224616 - O-RING", "2224585 - O-RING 60,5X2,4"])

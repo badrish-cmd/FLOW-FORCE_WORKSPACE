@@ -88,7 +88,10 @@ class SingleWorkOrderTests(TestCase):
         wo = self.create()
         self.assertTrue(wo.is_project)
         self.assertEqual(wo.layout, WorkOrder.LAYOUT_PROJECT)
-        self.assertEqual(wo.wo_stages.count(), 10)
+        self.assertEqual(wo.wo_stages.count(), 15)
+        self.assertEqual([s.number for s in wo.wo_stages.all()], list(range(1, 16)))
+        self.assertEqual(wo.wo_stages.first().name, "Sales Order / Customer PO")
+        self.assertEqual(wo.wo_stages.last().name, "Testing Work")
         self.assertEqual([d.team.code for d in wo.departments.all()], ["ENG", "PRC", "WS", "WH", "SITE", "ADM"])
         eng = self.dept(wo, "ENG")
         self.assertIn("Drawings approved by customer", [i.text for i in eng.checks()])
@@ -100,7 +103,7 @@ class SingleWorkOrderTests(TestCase):
 
     def test_supply_has_fewer_stages_and_departments(self):
         wo = self.create("SUPPLY")
-        self.assertEqual([s.number for s in wo.wo_stages.all()], [1, 3, 5, 10])
+        self.assertEqual(wo.wo_stages.count(), 15)                 # all stages on every type
         self.assertEqual([d.team.code for d in wo.departments.all()], ["PRC", "WH", "ADM"])
 
     def test_create_form_pages(self):
@@ -117,9 +120,10 @@ class SingleWorkOrderTests(TestCase):
     def test_draft_add_remove_stages_departments_items(self):
         wo = self.create()
         self.login(self.creator)
-        st = wo.wo_stages.get(number=4)
+        st = wo.wo_stages.get(name="Manufacturing")
         self.client.post(reverse("work_orders:stage_update", args=[wo.id, st.id]), {"delete": "1"})
-        self.assertFalse(wo.wo_stages.filter(number=4).exists())
+        self.assertFalse(wo.wo_stages.filter(name="Manufacturing").exists())
+        self.assertEqual([s.number for s in wo.wo_stages.all()], list(range(1, 15)))     # renumbered
         self.client.post(reverse("work_orders:stage_add", args=[wo.id]), {"name": "Painting inspection", "teams": ["WS"],
                                                                           "target_date": "2026-12-10"})
         new = wo.wo_stages.get(name="Painting inspection")
@@ -421,3 +425,132 @@ class SingleWorkOrderTests(TestCase):
         self.other.refresh_from_db()
         self.assertEqual(self.other.designation, "Site Supervisor")
         self.assertContains(self.client.get(reverse("work_orders:access")), "Spec editor")
+
+
+class StagePeopleAndDragTests(SingleWorkOrderTests):
+    """Round 2: people on stages, Not started / In progress / Done, drag & drop, Work/Material, enquiry no, copy."""
+
+    def test_people_on_stage_move_it_and_others_cannot(self):
+        from .models import WOPerson
+        wo = self.create()
+        design = wo.wo_stages.get(name="Design & Detailed Drawings")
+        heri = WOPerson.objects.get(name="Heri Setiwan")
+        self.login(self.creator)
+        self.client.post(reverse("work_orders:stage_update", args=[wo.id, design.id]), {
+            "name": design.name, "description": design.description, "target_date": "2026-12-10",
+            "people": [self.rudi.id], "other_people": [heri.id]})
+        self.assertEqual(list(design.people.all()), [self.rudi])
+        self.assertIn("Heri Setiwan", design.people_names)
+        self.assertIn(self.rudi, wo.assignees.all())             # stage people see the work order
+        with self.captureOnCommitCallbacks(execute=True):
+            self.issue(wo)
+        body = EmailLog.objects.filter(recipient_email="rudi@example.com", subject__contains=wo.number).first().body
+        self.assertIn("Your stages on this work order", body)
+        self.assertIn("Design &amp; Detailed Drawings", body)
+        design.refresh_from_db()
+        # Andi is ENG PIC but not on this stage -> can't move it; Rudi can
+        with self.assertRaises(services.WorkOrderError):
+            ps.start_stage(wo, self.andi, design.id)
+        ps.start_stage(wo, self.rudi, design.id)
+        design.refresh_from_db()
+        self.assertEqual(design.status, "IN_PROGRESS")
+        wo.refresh_from_db()
+        self.assertEqual(wo.status, WorkOrder.STATUS_IN_PROGRESS)
+        ps.mark_stage(wo, self.rudi, design.id)
+        design.refresh_from_db()
+        self.assertEqual((design.status, design.done), ("DONE", True))
+        ps.reopen_stage(wo, self.admin, design.id)
+        design.refresh_from_db()
+        self.assertEqual(design.status, "IN_PROGRESS")          # was started before
+        # stage without people: falls back to the stage's departments
+        proc = wo.wo_stages.get(name="Material Procurement")
+        ps.start_stage(wo, self.sari, proc.id)
+        self.login(self.rudi)
+        self.assertContains(self.client.get(reverse("work_orders:my_tasks")), "Design &amp; Detailed Drawings")
+
+    def test_drag_reorder_stages_and_items_draft_only(self):
+        import json
+        wo = self.create()
+        ids = list(wo.wo_stages.values_list("id", flat=True))
+        new_order = [ids[-1]] + ids[:-1]                        # last stage to the top
+        self.login(self.creator)
+        r = self.client.post(reverse("work_orders:stage_reorder", args=[wo.id]), json.dumps({"ids": new_order}),
+                             content_type="application/json")
+        self.assertTrue(r.json()["ok"])
+        self.assertEqual(wo.wo_stages.first().name, "Testing Work")
+        self.assertEqual(wo.wo_stages.first().number, 1)
+        eng = self.dept(wo, "ENG")
+        checks = [i.id for i in eng.checks()]
+        r = self.client.post(reverse("work_orders:item_reorder", args=[wo.id, eng.id]),
+                             json.dumps({"ids": checks[::-1]}), content_type="application/json")
+        self.assertTrue(r.json()["ok"])
+        self.assertEqual([i.id for i in self.dept(wo, "ENG").checks()], checks[::-1])
+        self.issue(wo)
+        r = self.client.post(reverse("work_orders:stage_reorder", args=[wo.id]), json.dumps({"ids": ids}),
+                             content_type="application/json")
+        self.assertEqual(r.status_code, 400)                    # after approval = revision
+
+    def test_work_material_enquiry_and_pdf(self):
+        self.login(self.creator)
+        self.client.post(reverse("work_orders:create"), {
+            "pid": "1932", "wo_type": "PROJECT", "customer_name": "PT. CHEIL JEDANG INDONESIA",
+            "enquiry_no": "ENQ/2026/11/2700", "quotation_no": "FFI_26000280",
+            "delivery_address": "Jombang plant, gate 2", "delivery_method": "by Truck",
+            "line_type": ["MATERIAL", "WORK"], "line_desc": ["Support frame", "Installation at site"],
+            "line_qty": ["1", "1"], "line_unit": ["lot", "lot"], "line_row": ["", ""]})
+        wo = WorkOrder.objects.latest("id")
+        self.assertEqual(wo.enquiry_no, "ENQ/2026/11/2700")
+        self.assertEqual([l.line_type for l in wo.lines.all()], ["MATERIAL", "WORK"])
+        r = self.client.get(reverse("work_orders:detail", args=[wo.id]))
+        self.assertContains(r, "Delivery to")
+        self.assertContains(r, "WORK</span>")
+        import io
+        from pypdf import PdfReader
+        text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(
+            self.client.get(reverse("work_orders:pdf", args=[wo.id])).content)).pages)
+        for t in ("ENQ/2026/11/2700", "FFI_26000280", "DELIVERY TO", "Jombang plant, gate 2", "WORK", "MATERIAL"):
+            self.assertIn(t, text)
+        # create page pre-fills enquiry / quotation from LIST PID
+        r = self.client.get(reverse("work_orders:create") + "?pid=1932")
+        self.assertEqual(r.context["p"]["enquiry_no"], "ENQ/2026/11/2700")
+        self.assertEqual(r.context["p"]["quotation_no"], "FFI_26000280")
+
+    def test_copy_from_previous_work_order(self):
+        src = self.create()
+        st = src.wo_stages.get(name="Packing")
+        st.people.set([self.sari])
+        ps.delete_stage(src, self.creator, src.wo_stages.get(name="Testing Work").id)
+        ps.add_item(src, self.creator, self.dept(src, "ENG").id, kind="CHECK", text="Hydro test")
+        self.ready(src)
+        self.login(self.creator)
+        self.client.post(reverse("work_orders:create"), {
+            "pid": "1932", "wo_type": "PROJECT", "copy_from": src.id, "customer_name": "X",
+            "line_desc": ["A"], "line_qty": ["1"], "line_unit": ["lot"], "line_row": [""], "line_type": ["MATERIAL"]})
+        new = WorkOrder.objects.latest("id")
+        self.assertNotEqual(new.id, src.id)
+        self.assertEqual(new.wo_stages.count(), 14)
+        self.assertEqual(list(new.wo_stages.get(name="Packing").people.all()), [self.sari])
+        self.assertTrue(self.dept(new, "ENG").items.filter(text="Hydro test").exists())
+        self.assertEqual(self.dept(new, "ENG").pic, self.andi)
+        self.assertTrue(new.events.filter(message__contains="copied from").exists())
+
+    def test_people_without_login_list(self):
+        from .models import WOPerson
+        self.assertEqual(set(WOPerson.objects.values_list("name", flat=True)),
+                         {"Lia Afrianti", "Heri Setiwan", "Asep Sugianto", "Dikka Agustian"})
+        self.assertEqual(WOPerson.objects.get(name="Lia Afrianti").email, "sales@flowforceengineering.com")
+        self.login(self.admin)
+        self.client.post(reverse("work_orders:access"), {"person_action": "save", "name": "Budi", "designation": "Welder"})
+        self.assertTrue(WOPerson.objects.filter(name="Budi", designation="Welder").exists())
+        p = WOPerson.objects.get(name="Asep Sugianto")
+        self.client.post(reverse("work_orders:access"), {"person_action": "delete", "person_id": p.id, "name": p.name})
+        p.refresh_from_db()
+        self.assertFalse(p.is_active)
+        self.assertContains(self.client.get(reverse("work_orders:access")), "People without a workspace login")
+        # Lia gets her stage list by mail when the work order is issued
+        wo = self.create()
+        wo.wo_stages.get(name="Sales Order / Customer PO").other_people.set([WOPerson.objects.get(name="Lia Afrianti")])
+        with self.captureOnCommitCallbacks(execute=True):
+            self.issue(wo)
+        self.assertTrue(EmailLog.objects.filter(recipient_email="sales@flowforceengineering.com",
+                                                subject__contains="Your stages").exists())

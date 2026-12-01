@@ -893,7 +893,7 @@ class TablesTestCase(TestCase):
 
         col_names = [col.name for col in table.columns.all()]
         self.assertIn("S_NO", col_names)
-        self.assertIn("ENQUIRY_NO/QUOTATION_NO", col_names)
+        self.assertIn("ENQUIRY_NO", col_names)
         self.assertIn("PID", col_names)
         self.assertIn("DUE_DATE_FLOW_FORCE", col_names)
         self.assertIn("INITIAL_MAIL", col_names)
@@ -904,7 +904,7 @@ class TablesTestCase(TestCase):
         request = factory.post("/tables/api/rows/", {
             "table": table.id,
             "cells": {
-                "ENQUIRY_NO/QUOTATION_NO": "ENQ-1234",
+                "ENQUIRY_NO": "ENQ-1234",
                 "PID": "PID-5678",
                 "DUE_DATE_FLOW_FORCE": "2026-07-20",
                 "QTY": "15"
@@ -918,7 +918,7 @@ class TablesTestCase(TestCase):
         row = Row.objects.get(id=row_id)
 
         # Check CellValues
-        self.assertEqual(CellValue.objects.get(row=row, column__name="ENQUIRY_NO/QUOTATION_NO").value, "ENQ-1234")
+        self.assertEqual(CellValue.objects.get(row=row, column__name="ENQUIRY_NO").value, "ENQ-1234")
         self.assertEqual(CellValue.objects.get(row=row, column__name="DUE_DATE_FLOW_FORCE").value, "2026-07-20")
         self.assertEqual(CellValue.objects.get(row=row, column__name="QTY").value, "15")
 
@@ -993,7 +993,7 @@ class TablesTestCase(TestCase):
         rows = Row.objects.filter(table=table)
         self.assertEqual(rows.count(), 3)
         for r in rows:
-            name_cell = CellValue.objects.filter(row=r, column__name="ENQUIRY_NO/QUOTATION_NO").first()
+            name_cell = CellValue.objects.filter(row=r, column__name="ENQUIRY_NO").first()
             self.assertIsNotNone(name_cell)
             self.assertTrue(name_cell.value.startswith("ENQ-"))
 
@@ -1193,7 +1193,7 @@ class TablesTestCase(TestCase):
         self.assertEqual(row_ids, [row2.id, row1.id, row3.id])
 
         # Test Sort by enquiry_no on LIST_PID table
-        enquiry_col = pid_table.columns.get(name="ENQUIRY_NO/QUOTATION_NO")
+        enquiry_col = pid_table.columns.get(name="ENQUIRY_NO")
         CellValue.objects.create(row=p_row1, column=enquiry_col, value="ENQ-002", updated_by=self.admin)
         CellValue.objects.create(row=p_row2, column=enquiry_col, value="ENQ-001", updated_by=self.admin)
         CellValue.objects.create(row=p_row3, column=enquiry_col, value="ENQ-003", updated_by=self.admin)
@@ -1338,7 +1338,7 @@ class TablesTestCase(TestCase):
 
         r1 = Row.objects.create(table=pid_table, created_by=self.admin)
         col_pid = pid_table.columns.get(name="PID")
-        col_enq = pid_table.columns.get(name="ENQUIRY_NO/QUOTATION_NO")
+        col_enq = pid_table.columns.get(name="ENQUIRY_NO")
         col_po = pid_table.columns.get(name="PO")
         col_so = pid_table.columns.get(name="SALES_ORDER")
         col_cust = pid_table.columns.get(name="COMPANY_NAME")
@@ -1767,7 +1767,7 @@ class LogsTableTestCase(TestCase):
 
         col_names = [
             ("S_NO", "NUMBER"),
-            ("ENQUIRY_NO/QUOTATION_NO", "TEXT"),
+            ("ENQUIRY_NO", "TEXT"),
             ("PID", "TEXT"),
             ("NEW_PID_NO", "TEXT"),
             ("SALES_ORDER", "TEXT"),
@@ -1806,7 +1806,7 @@ class LogsTableTestCase(TestCase):
             assigned_by=self.admin
         )
         CellValue.objects.update_or_create(row=row2025, column=created_cols["S_NO"], defaults={"value": 1, "updated_by": self.admin})
-        CellValue.objects.update_or_create(row=row2025, column=created_cols["ENQUIRY_NO/QUOTATION_NO"], defaults={"value": "ENQ-2025-001", "updated_by": self.admin})
+        CellValue.objects.update_or_create(row=row2025, column=created_cols["ENQUIRY_NO"], defaults={"value": "ENQ-2025-001", "updated_by": self.admin})
         CellValue.objects.update_or_create(row=row2025, column=created_cols["PID"], defaults={"value": "PID-2025-A", "updated_by": self.admin})
         CellValue.objects.update_or_create(row=row2025, column=created_cols["DESCRIPTION"], defaults={"value": "Line 1: 2025 Order\nLine 2: Multi-line spec", "updated_by": self.admin})
         CellValue.objects.update_or_create(row=row2025, column=created_cols["QTY"], defaults={"value": 25, "updated_by": self.admin})
@@ -1824,7 +1824,7 @@ class LogsTableTestCase(TestCase):
             assigned_by=self.admin
         )
         CellValue.objects.update_or_create(row=row2026, column=created_cols["S_NO"], defaults={"value": 2, "updated_by": self.admin})
-        CellValue.objects.update_or_create(row=row2026, column=created_cols["ENQUIRY_NO/QUOTATION_NO"], defaults={"value": "ENQ-2026-099", "updated_by": self.admin})
+        CellValue.objects.update_or_create(row=row2026, column=created_cols["ENQUIRY_NO"], defaults={"value": "ENQ-2026-099", "updated_by": self.admin})
         CellValue.objects.update_or_create(row=row2026, column=created_cols["PID"], defaults={"value": "PID-2026-B", "updated_by": self.admin})
         CellValue.objects.update_or_create(row=row2026, column=created_cols["DESCRIPTION"], defaults={"value": "2026 single line", "updated_by": self.admin})
         CellValue.objects.update_or_create(row=row2026, column=created_cols["QTY"], defaults={"value": 50, "updated_by": self.admin})
@@ -3705,7 +3705,7 @@ class RowServiceTestCase(TestCase):
         pid_row = RowService.create_row(
             table=pid_table,
             user=self.admin,
-            cells_data={"ENQUIRY_NO/QUOTATION_NO": "ENQ-999"}
+            cells_data={"ENQUIRY_NO": "ENQ-999"}
         )
         self.assertEqual(pid_row.table, pid_table)
 
@@ -4785,7 +4785,7 @@ class TableImportServiceTest(TestCase):
 
         row = created_rows[0]
         col_pid = pid_table.columns.get(name="PID")
-        col_enq = pid_table.columns.get(name="ENQUIRY_NO/QUOTATION_NO")
+        col_enq = pid_table.columns.get(name="ENQUIRY_NO")
 
         cell_pid = CellValue.objects.filter(row=row, column=col_pid).first()
         cell_enq = CellValue.objects.filter(row=row, column=col_enq).first()
@@ -5696,3 +5696,50 @@ class TableEventBroadcasterTestCase(TransactionTestCase):
         self.assertEqual(msg["table_id"], self.table_a.id)
 
         await comm.disconnect()
+
+
+class EnquiryQuotationSplitTests(TestCase):
+    def test_split_rules(self):
+        from tables.enq_split import split_enquiry_quotation as s
+        self.assertEqual(s("448"), ("448", ""))
+        self.assertEqual(s("ENQ/2024/10/1611"), ("ENQ/2024/10/1611", ""))
+        self.assertEqual(s("- ENQ/2023/07/943\n- FFI_23000206R2"), ("ENQ/2023/07/943", "FFI_23000206R2"))
+        self.assertEqual(s("REPEAT ORDER \nENQ/2024/03/1345"), ("REPEAT ORDER\nENQ/2024/03/1345", ""))
+        self.assertEqual(s("ENQ/2026/06/2522 / 26000153R1"), ("ENQ/2026/06/2522", "26000153R1"))
+        self.assertEqual(s("ENQ/2026/06/2496\n/FFI_26000176R1"), ("ENQ/2026/06/2496", "FFI_26000176R1"))
+        self.assertEqual(s("Enq/2026/11/2796/26000282R1"), ("ENQ/2026/11/2796", "26000282R1"))
+        self.assertEqual(s("- ENQ/2025/07/1977\n- FFI_26000011R3-1\n- FFI_26000011R3-3\n"),
+                         ("ENQ/2025/07/1977", "FFI_26000011R3-1\nFFI_26000011R3-3"))
+        self.assertEqual(s("#FFI_23000080"), ("", "FFI_23000080"))
+        self.assertEqual(s("Unnamed"), ("Unnamed", ""))
+        self.assertEqual(s("554/557"), ("554/557", ""))
+
+    def test_migration_splits_existing_column(self):
+        import importlib
+        from django.apps import apps as global_apps
+        from tables.models import ColumnAccess
+        mig = importlib.import_module("tables.migrations.0015_split_enquiry_quotation")
+        admin = User.objects.create_user(email="split@ff.com", password="x", role="ADMIN", status="APPROVED")
+        t = Table.objects.create(name="LIST PID TEST", job_type="PERSONAL", created_by=admin) \
+            if "created_by" in [f.name for f in Table._meta.fields] else Table.objects.create(name="LIST PID TEST", job_type="PERSONAL")
+        Column.objects.filter(table=t).delete()
+        c1 = Column.objects.create(table=t, name="S_NO", position=1)
+        old = Column.objects.create(table=t, name="ENQUIRY_NO/QUOTATION_NO", position=2)
+        c3 = Column.objects.create(table=t, name="PID", position=3)
+        ColumnAccess.objects.create(column=old, user=admin, access_level="EDIT")
+        r1, r2, r3 = (Row.objects.create(table=t) for _ in range(3))
+        CellValue.objects.create(row=r1, column=old, value="- ENQ/2023/07/943\n- FFI_23000206R2")
+        CellValue.objects.create(row=r2, column=old, value="448")
+        CellValue.objects.create(row=r3, column=old, value="26000301")
+        mig.split(global_apps, None)
+        old.refresh_from_db(); c3.refresh_from_db()
+        new = Column.objects.get(table=t, name="QUOTATION_NO")
+        self.assertEqual(old.name, "ENQUIRY_NO")
+        self.assertEqual((old.position, new.position, c3.position), (2, 3, 4))
+        self.assertTrue(ColumnAccess.objects.filter(column=new, user=admin, access_level="EDIT").exists())
+        val = lambda r, c: CellValue.objects.filter(row=r, column=c).values_list("value", flat=True).first()
+        self.assertEqual((val(r1, old), val(r1, new)), ("ENQ/2023/07/943", "FFI_23000206R2"))
+        self.assertEqual((val(r2, old), val(r2, new)), ("448", None))
+        self.assertEqual((val(r3, old), val(r3, new)), ("", "26000301"))
+        mig.split(global_apps, None)        # runs twice safely
+        self.assertEqual(Column.objects.filter(table=t, name="QUOTATION_NO").count(), 1)

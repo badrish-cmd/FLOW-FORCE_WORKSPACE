@@ -58,65 +58,94 @@
     <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <dl class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm md:grid-cols-4">
             <div><dt class="text-xs text-slate-500">Customer PO No.</dt><dd>{{ wo.customer_po|default:"—" }}</dd></div>
-            <div><dt class="text-xs text-slate-500">Quotation / Enquiry</dt><dd>{{ wo.quotation_no|default:"—" }}</dd></div>
+            <div><dt class="text-xs text-slate-500">Enquiry No.</dt><dd class="whitespace-pre-wrap">{{ wo.enquiry_no|default:"—" }}</dd></div>
+            <div><dt class="text-xs text-slate-500">Quotation No.</dt><dd class="whitespace-pre-wrap">{{ wo.quotation_no|default:"—" }}</dd></div>
             <div><dt class="text-xs text-slate-500">Sales Order</dt><dd>{{ wo.sales_order_no|default:"—" }}</dd></div>
             <div><dt class="text-xs text-slate-500">Customer contact</dt><dd>{{ wo.customer_contact|default:"—" }}</dd></div>
             <div><dt class="text-xs text-slate-500">PO date</dt><dd>{{ wo.order_date|date:"M j, Y"|default:"—" }}</dd></div>
             <div><dt class="text-xs text-slate-500">Required by</dt><dd class="{% if wo.is_overdue %}font-semibold text-red-600{% endif %}">{{ wo.required_by|date:"M j, Y"|default:"—" }}</dd></div>
-            <div><dt class="text-xs text-slate-500">Delivery method</dt><dd>{{ wo.delivery_method|default:"—" }}</dd></div>
+
             <div><dt class="text-xs text-slate-500">Project manager</dt><dd>{{ wo.project_manager.full_name|default:"—" }}</dd></div>
             <div class="col-span-2"><dt class="text-xs text-slate-500">Invoice address</dt><dd class="whitespace-pre-wrap text-xs">{{ wo.invoice_address|default:"—" }}</dd></div>
-            <div class="col-span-2"><dt class="text-xs text-slate-500">Delivery address</dt><dd class="whitespace-pre-wrap text-xs">{{ wo.delivery_address|default:"—" }}</dd></div>
+            <div class="col-span-2 row-span-2 rounded-lg border-2 border-amber-300 bg-amber-50 p-3"><dt class="text-xs font-bold uppercase tracking-wide text-amber-800"><i class="fas fa-truck mr-1"></i>Delivery to</dt><dd class="mt-1 whitespace-pre-wrap text-sm font-bold leading-relaxed text-slate-900">{{ wo.delivery_address|default:"—" }}</dd><dd class="mt-2 text-sm font-bold text-slate-900"><span class="text-xs font-semibold text-amber-800">Delivery method:</span> {{ wo.delivery_method|default:"—" }}</dd></div>
         </dl>
     </div>
 
     <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 class="mb-2 font-semibold text-slate-900">1. Scope of work / items</h2>
-        <table class="min-w-full text-sm"><thead class="bg-slate-700 text-left text-xs text-white"><tr><th class="px-2 py-1.5">#</th><th class="px-2 py-1.5">Item & Description</th><th class="px-2 py-1.5 text-right">Qty</th><th class="px-2 py-1.5">Unit</th></tr></thead>
-        <tbody class="divide-y divide-slate-100">{% for l in lines %}<tr><td class="px-2 py-1.5 text-slate-400">{{ forloop.counter }}</td><td class="whitespace-pre-wrap px-2 py-1.5">{{ l.description }}</td><td class="px-2 py-1.5 text-right">{{ l.qty|default_if_none:""|floatformat:"-3" }}</td><td class="px-2 py-1.5">{{ l.unit }}</td></tr>{% empty %}<tr><td colspan="4" class="px-2 py-3 text-slate-500">No items yet{% if editing %} - add them with "Edit details & scope"{% endif %}.</td></tr>{% endfor %}</tbody></table>
+        <table class="min-w-full text-sm"><thead class="bg-slate-700 text-left text-xs text-white"><tr><th class="px-2 py-1.5">#</th><th class="px-2 py-1.5">Type</th><th class="px-2 py-1.5">Item & Description</th><th class="px-2 py-1.5 text-right">Qty</th><th class="px-2 py-1.5">Unit</th></tr></thead>
+        <tbody class="divide-y divide-slate-100">{% for l in lines %}<tr><td class="px-2 py-1.5 text-slate-400">{{ forloop.counter }}</td><td class="px-2 py-1.5">{% if l.line_type == 'WORK' %}<span class="rounded bg-indigo-100 px-1.5 text-[10px] font-bold text-indigo-800">WORK</span>{% else %}<span class="rounded bg-teal-100 px-1.5 text-[10px] font-bold text-teal-800">MATERIAL</span>{% endif %}</td><td class="whitespace-pre-wrap px-2 py-1.5">{{ l.description }}</td><td class="px-2 py-1.5 text-right">{{ l.qty|default_if_none:""|floatformat:"-3" }}</td><td class="px-2 py-1.5">{{ l.unit }}</td></tr>{% empty %}<tr><td colspan="5" class="px-2 py-3 text-slate-500">No items yet{% if editing %} - add them with "Edit details & scope"{% endif %}.</td></tr>{% endfor %}</tbody></table>
     </div>
 
     <!-- 2. WORKFLOW -->
     <div id="workflow" class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div class="mb-2 flex items-center justify-between"><h2 class="font-semibold text-slate-900">2. Project workflow</h2><span class="text-xs text-slate-500">The responsible team marks its stage done.</span></div>
-        <div class="divide-y divide-slate-100">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 class="font-semibold text-slate-900">2. Project workflow</h2>
+            <span class="text-xs text-slate-500">{% if editing %}<i class="fas fa-grip-vertical mr-1"></i>Drag to reorder · click <i class="fas fa-pen"></i> to edit or delete · people on a stage update it{% else %}People on each stage move it Not started → In progress → Done{% endif %}</span></div>
+        <div class="divide-y divide-slate-100" id="stage-list" data-url="{% url 'work_orders:stage_reorder' wo.id %}">
         {% for st in stages %}
-        <div class="flex flex-wrap items-center gap-3 py-2" x-data="{ edit: false }">
-            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded border {% if st.done %}border-emerald-600 bg-emerald-600 text-white{% else %}border-slate-300{% endif %}">{% if st.done %}<i class="fas fa-check text-xs"></i>{% else %}<span class="text-xs text-slate-500">{{ st.number }}</span>{% endif %}</span>
-            <div class="min-w-[220px] flex-1" x-show="!edit">
-                <div class="text-sm font-semibold {% if st.done %}text-slate-500{% else %}text-slate-900{% endif %}">{{ st.number }}. {{ st.name }}</div>
-                <div class="text-xs text-slate-500">{{ st.description }}</div>
-                {% if st.done %}<div class="text-[11px] text-emerald-700">Done by {{ st.done_by.full_name|default:"—" }} · {{ st.done_at|date:"M j, Y H:i" }}</div>{% endif %}
-            </div>
-            <span x-show="!edit" class="w-28 text-xs font-semibold text-slate-600">{{ st.teams_label|default:"—" }}</span>
-            <span x-show="!edit" class="w-24 text-xs {% if st.is_overdue %}font-semibold text-red-600{% else %}text-slate-600{% endif %}">{{ st.target_date|date:"d/m/Y"|default:"no target" }}</span>
-            <div x-show="!edit" class="flex w-40 justify-end gap-1">
-                {% if st.can_mark %}<form method="post" action="{% url 'work_orders:stage_done' wo.id st.id %}" onsubmit="return confirm('Mark stage {{ st.number }} as completed?')">{% csrf_token %}<button class="btn-s bg-emerald-600 text-white"><i class="fas fa-check mr-1"></i>Mark done</button></form>{% endif %}
-                {% if st.done and is_admin and wo.status in 'ISSUED IN_PROGRESS DONE' %}<form method="post" action="{% url 'work_orders:stage_done' wo.id st.id %}" onsubmit="return confirm('Untick this stage?')">{% csrf_token %}<input type="hidden" name="reopen" value="1"><button class="btn-s border border-slate-300 text-slate-600">Untick</button></form>{% endif %}
-                {% if editing %}<button type="button" @click="edit = true" class="btn-s border border-slate-300 text-slate-600"><i class="fas fa-pen"></i></button>{% endif %}
+        <div id="stage-{{ st.id }}" data-id="{{ st.id }}" class="stage-row py-2" x-data="{ edit: false }">
+            <div class="flex flex-wrap items-center gap-3" x-show="!edit">
+                {% if editing %}<span class="drag cursor-grab px-1 text-slate-400 hover:text-slate-700" title="Drag to move"><i class="fas fa-grip-vertical"></i></span>{% endif %}
+                <span class="stage-no flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold {% if st.status == 'DONE' %}bg-emerald-600 text-white{% elif st.status == 'IN_PROGRESS' %}bg-blue-600 text-white{% else %}bg-slate-100 text-slate-600{% endif %}">{% if st.status == 'DONE' %}<i class="fas fa-check"></i>{% else %}{{ st.number }}{% endif %}</span>
+                <div class="min-w-[220px] flex-1">
+                    <div class="text-sm font-semibold {% if st.status == 'DONE' %}text-slate-500{% else %}text-slate-900{% endif %}"><span class="stage-num">{{ st.number }}</span>. {{ st.name }}</div>
+                    <div class="text-xs text-slate-500">{{ st.description }}</div>
+                    <div class="mt-0.5 flex flex-wrap gap-1">
+                        {% for n in st.people_names %}<span class="rounded-full bg-blue-50 px-2 text-[11px] font-semibold text-blue-800"><i class="fas fa-user mr-1 text-[9px]"></i>{{ n }}</span>{% empty %}<span class="text-[11px] {% if editing %}font-semibold text-amber-700{% else %}text-slate-400{% endif %}">{% if editing %}No people picked yet{% else %}Team: {{ st.teams_label|default:"—" }}{% endif %}</span>{% endfor %}
+                    </div>
+                    {% if st.status == 'DONE' %}<div class="text-[11px] text-emerald-700">Done by {{ st.done_by.full_name|default:"—" }} · {{ st.done_at|date:"M j, Y H:i" }}</div>
+                    {% elif st.status == 'IN_PROGRESS' %}<div class="text-[11px] text-blue-700">Started by {{ st.started_by.full_name|default:"—" }} · {{ st.started_at|date:"M j, Y H:i" }}</div>{% endif %}
+                </div>
+                <span class="w-28 text-center">{% if st.status == 'DONE' %}<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Done</span>{% elif st.status == 'IN_PROGRESS' %}<span class="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">In progress</span>{% else %}<span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">Not started</span>{% endif %}</span>
+                <span class="w-24 text-xs {% if st.is_overdue %}font-semibold text-red-600{% else %}text-slate-600{% endif %}">{{ st.target_date|date:"d/m/Y"|default:"no target" }}</span>
+                <div class="flex w-44 justify-end gap-1">
+                    {% if st.can_mark %}
+                        {% if st.status == 'NOT_STARTED' %}<form method="post" action="{% url 'work_orders:stage_done' wo.id st.id %}">{% csrf_token %}<input type="hidden" name="action" value="start"><button class="btn-s bg-blue-600 text-white"><i class="fas fa-play mr-1"></i>Start</button></form>{% endif %}
+                        <form method="post" action="{% url 'work_orders:stage_done' wo.id st.id %}" onsubmit="return confirm('Mark stage {{ st.number }} as done?')">{% csrf_token %}<button class="btn-s bg-emerald-600 text-white"><i class="fas fa-check mr-1"></i>Done</button></form>
+                    {% endif %}
+                    {% if st.status == 'DONE' and is_admin and wo.status in 'ISSUED IN_PROGRESS DONE' %}<form method="post" action="{% url 'work_orders:stage_done' wo.id st.id %}" onsubmit="return confirm('Untick this stage?')">{% csrf_token %}<input type="hidden" name="reopen" value="1"><button class="btn-s border border-slate-300 text-slate-600">Untick</button></form>{% endif %}
+                    {% if editing %}<button type="button" @click="edit = true" class="btn-s border border-slate-300 text-slate-600" title="Edit / delete"><i class="fas fa-pen"></i></button>{% endif %}
+                </div>
             </div>
             {% if editing %}
-            <form x-show="edit" x-cloak method="post" action="{% url 'work_orders:stage_update' wo.id st.id %}" class="flex flex-1 flex-wrap items-center gap-2">{% csrf_token %}
-                <input name="name" value="{{ st.name }}" class="inp min-w-[200px] flex-1">
-                <input name="description" value="{{ st.description }}" class="inp min-w-[220px] flex-1">
-                <span class="flex flex-wrap gap-1 text-xs">{% for t in all_teams %}<label class="flex items-center gap-0.5"><input type="checkbox" name="teams" value="{{ t.code }}" {% if t.code in st.teams %}checked{% endif %}>{{ t.code }}</label>{% endfor %}</span>
-                <input type="date" name="target_date" value="{{ st.target_date|date:'Y-m-d' }}" class="inp">
-                <button class="btn-s bg-slate-800 text-white">Save</button>
-                <button name="delete" value="1" class="btn-s border border-red-200 text-red-600" onclick="return confirm('Remove this stage?')">Remove</button>
-                <button type="button" @click="edit = false" class="text-xs text-slate-500">Cancel</button>
+            <form x-show="edit" x-cloak method="post" action="{% url 'work_orders:stage_update' wo.id st.id %}" class="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3">{% csrf_token %}
+                <span class="text-xs font-bold text-slate-500">Stage {{ st.number }}</span>
+                <input name="name" value="{{ st.name }}" required class="inp min-w-[200px] flex-1" placeholder="Stage name">
+                <input name="description" value="{{ st.description }}" class="inp min-w-[220px] flex-1" placeholder="Description">
+                <label class="text-xs text-slate-600">Target <input type="date" name="target_date" value="{{ st.target_date|date:'Y-m-d' }}" class="inp"></label>
+                <div class="w-full">
+                    <div class="mb-1 text-xs font-semibold text-slate-600">People on this stage</div>
+                    <div class="grid max-h-40 gap-1 overflow-y-auto rounded border border-slate-200 p-2 sm:grid-cols-3">
+                        {% for e in employees %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="people" value="{{ e.id }}" {% if e in st.people.all %}checked{% endif %}>{{ e.full_name|default:e.email }}{% if e.designation %} <span class="text-slate-400">- {{ e.designation }}</span>{% endif %}</label>{% endfor %}
+                        {% for p in other_people %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="other_people" value="{{ p.id }}" {% if p in st.other_people.all %}checked{% endif %}>{{ p.name }} <span class="text-[10px] text-amber-700">(no login)</span></label>{% endfor %}
+                    </div>
+                </div>
+                <div class="flex w-full gap-2"><button class="btn-s bg-slate-800 text-white">Save</button>
+                <button name="delete" value="1" class="btn-s border border-red-200 text-red-600" onclick="return confirm('Delete stage {{ st.number }} - {{ st.name|escapejs }}?')"><i class="fas fa-trash mr-1"></i>Delete stage</button>
+                <button type="button" @click="edit = false" class="text-xs text-slate-500">Cancel</button></div>
             </form>
             {% endif %}
         </div>
         {% empty %}<p class="py-2 text-sm text-slate-500">No stages.</p>{% endfor %}
         </div>
         {% if editing %}
-        <form method="post" action="{% url 'work_orders:stage_add' wo.id %}" class="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">{% csrf_token %}
-            <input name="name" required placeholder="New stage name" class="inp min-w-[200px] flex-1">
-            <input name="description" placeholder="Description" class="inp min-w-[200px] flex-1">
-            <span class="flex flex-wrap gap-1 text-xs">{% for t in all_teams %}<label class="flex items-center gap-0.5"><input type="checkbox" name="teams" value="{{ t.code }}">{{ t.code }}</label>{% endfor %}</span>
-            <input type="date" name="target_date" class="inp">
-            <button class="btn-s bg-blue-600 text-white"><i class="fas fa-plus mr-1"></i>Add stage</button>
-        </form>
+        <div x-data="{ open: false }" class="mt-2 border-t border-slate-100 pt-3">
+            <button type="button" @click="open = !open" class="btn-s bg-blue-600 text-white"><i class="fas fa-plus mr-1"></i>Add stage</button>
+            <form x-show="open" x-cloak method="post" action="{% url 'work_orders:stage_add' wo.id %}" class="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3">{% csrf_token %}
+                <input name="name" required placeholder="New stage name" list="stage-names" class="inp min-w-[200px] flex-1">
+                <datalist id="stage-names"><option value="Design & Detailed Drawings"><option value="Material Procurement"><option value="Manufacturing"><option value="Finishing"><option value="Final Assembly"><option value="Testing"><option value="Packing"><option value="Delivery to Customer"><option value="Site Installation Work"><option value="Testing & Commissioning Work"><option value="As-Built Drawings"><option value="Project Closure & Warranty"><option value="Maintenance & Service Work"><option value="Testing Work"></datalist>
+                <input name="description" placeholder="Description" class="inp min-w-[200px] flex-1">
+                <label class="text-xs text-slate-600">Target <input type="date" name="target_date" class="inp"></label>
+                <div class="w-full">
+                    <div class="mb-1 text-xs font-semibold text-slate-600">People on this stage</div>
+                    <div class="grid max-h-40 gap-1 overflow-y-auto rounded border border-slate-200 p-2 sm:grid-cols-3">
+                        {% for e in employees %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="people" value="{{ e.id }}" >{{ e.full_name|default:e.email }}{% if e.designation %} <span class="text-slate-400">- {{ e.designation }}</span>{% endif %}</label>{% endfor %}
+                        {% for p in other_people %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="other_people" value="{{ p.id }}" >{{ p.name }} <span class="text-[10px] text-amber-700">(no login)</span></label>{% endfor %}
+                    </div>
+                </div>
+                <button class="btn-s bg-blue-600 text-white">Add stage (goes to the end - drag it where you want)</button>
+            </form>
+        </div>
         {% endif %}
     </div>
 
@@ -150,11 +179,11 @@
             <div class="grid gap-0 md:grid-cols-2 md:divide-x divide-slate-100">
                 <div class="p-3">
                     <div class="mb-1 text-xs font-semibold uppercase text-slate-500">Tasks</div>
-                    {% for it in dp.all_items %}{% if it.kind == 'TASK' %}{% include 'work_orders/_project_item.html' %}{% endif %}{% endfor %}
+                    <div class="item-list" data-url="{% url 'work_orders:item_reorder' wo.id dp.id %}">{% for it in dp.all_items %}{% if it.kind == 'TASK' %}{% include 'work_orders/_project_item.html' %}{% endif %}{% endfor %}</div>
                 </div>
                 <div class="p-3">
                     <div class="mb-1 text-xs font-semibold uppercase text-slate-500">Quality & documents checklist</div>
-                    {% for it in dp.all_items %}{% if it.kind == 'CHECK' %}{% include 'work_orders/_project_item.html' %}{% endif %}{% endfor %}
+                    <div class="item-list" data-url="{% url 'work_orders:item_reorder' wo.id dp.id %}">{% for it in dp.all_items %}{% if it.kind == 'CHECK' %}{% include 'work_orders/_project_item.html' %}{% endif %}{% endfor %}</div>
                 </div>
             </div>
             {% if dp.can_add %}
@@ -269,6 +298,36 @@
 </div>
 {% endblock %}
 {% block extra_js %}
+{% if editing %}
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+<script>
+(function () {
+    if (!window.Sortable) return;
+    var csrf = (document.querySelector('[name=csrfmiddlewaretoken]') || {}).value;
+    function save(el, after) {
+        var ids = Array.prototype.map.call(el.querySelectorAll(':scope > [data-id]'), function (n) { return n.getAttribute('data-id'); });
+        fetch(el.getAttribute('data-url'), {method: 'POST', headers: {'X-CSRFToken': csrf, 'Content-Type': 'application/json'},
+            body: JSON.stringify({ids: ids})}).then(function (r) { return r.json(); }).then(function (d) {
+                if (!d.ok) { alert(d.error || 'Could not save the new order'); location.reload(); return; }
+                if (after) after(d);
+            }).catch(function () { alert('Could not save the new order'); location.reload(); });
+    }
+    var stages = document.getElementById('stage-list');
+    if (stages) Sortable.create(stages, {handle: '.drag', animation: 150, onEnd: function () {
+        save(stages, function (d) {
+            stages.querySelectorAll(':scope > [data-id]').forEach(function (row) {
+                var n = d.numbers[row.getAttribute('data-id')];
+                row.querySelectorAll('.stage-num').forEach(function (x) { x.textContent = n; });
+                var badge = row.querySelector('.stage-no'); if (badge && !badge.querySelector('i')) badge.textContent = n;
+            });
+        });
+    }});
+    document.querySelectorAll('.item-list').forEach(function (list) {
+        Sortable.create(list, {handle: '.drag', animation: 150, onEnd: function () { save(list); }});
+    });
+})();
+</script>
+{% endif %}
 <script>
 (function () {
     var f = document.getElementById('spec-form'); if (!f) return;

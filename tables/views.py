@@ -204,7 +204,8 @@ def get_filtered_table_rows(table, query_params, user=None):
         
         if sort_by == 'enquiry_no':
             from django.db.models import Subquery, OuterRef
-            enquiry_col = Column.objects.filter(table=table, name__iexact="ENQUIRY_NO/QUOTATION_NO").first()
+            enquiry_col = (Column.objects.filter(table=table, name__iexact="ENQUIRY_NO/QUOTATION_NO").first()
+                           or Column.objects.filter(table=table, name__iexact="ENQUIRY_NO").first())
             if not enquiry_col:
                 enquiry_col = Column.objects.filter(table=table, name__icontains="ENQUIRY").first()
             if enquiry_col:
@@ -1438,7 +1439,10 @@ def pid_dashboard_view(request):
 
             pid_val = str(cells.get("PID") or cells.get("NEW_PID_NO") or cells.get("NEW PID NO") or f"PID-{r.id}").strip()
             new_pid_val = str(cells.get("NEW_PID_NO") or cells.get("NEW PID NO") or "").strip()
-            quotation_val = str(cells.get("ENQUIRY_NO/QUOTATION_NO") or cells.get("QUOTATION_NO") or cells.get("ENQUIRY_NO") or cells.get("QUOTATION NO") or "-").strip()
+            _enq = str(cells.get("ENQUIRY_NO") or "").strip()
+            _quo = str(cells.get("QUOTATION_NO") or cells.get("QUOTATION NO") or "").strip()
+            quotation_val = str(cells.get("ENQUIRY_NO/QUOTATION_NO")
+                                or " / ".join(x for x in (_enq, _quo) if x) or "-").strip()
             po_val = str(cells.get("PO") or cells.get("PO_NO") or cells.get("PURCHASE ORDER") or "-").strip()
             so_val = str(cells.get("SALES_ORDER") or cells.get("SO") or cells.get("SALES ORDER") or "-").strip()
             customer_val = str(cells.get("COMPANY_NAME") or cells.get("CUSTOMER_NAME") or cells.get("CUSTOMER") or "-").strip()

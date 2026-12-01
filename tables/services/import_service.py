@@ -136,13 +136,15 @@ class TableImportService:
             ]:
                 return "FOLLOW_UP_DATE"
         elif is_list_pid:
+            # ENQUIRY_NO and QUOTATION_NO are separate columns (the old combined column was split)
+            if h in ["QUOTATION_NO", "QUOTATION", "QUOTATION_NUMBER", "QUOTE_NO", "QUOTATIONNO"]:
+                return "QUOTATION_NO"
             if h in [
                 "ENQUIRY_NO", "ENQUIRYNO", "ENQUIRY", "ENQUIRIES", "TASK_NAME",
                 "TASKNAME", "TASK", "CUSTOMER_NAME", "ENQUIRY_NO_QUOTATION_NO",
-                "ENQUIRY_QUOTATION_NO", "ENQUIRY_NO_QUOTATION", "QUOTATION_NO",
-                "QUOTATION", "QUOTATION_NUMBER", "ENQUIRY_NUMBER"
+                "ENQUIRY_QUOTATION_NO", "ENQUIRY_NO_QUOTATION", "ENQUIRY_NUMBER"
             ]:
-                return "ENQUIRY_NO_QUOTATION_NO"
+                return "ENQUIRY_NO"
             if h in ["PID", "PID_NO", "PID_NUMBER"]:
                 return "PID"
             if h in [

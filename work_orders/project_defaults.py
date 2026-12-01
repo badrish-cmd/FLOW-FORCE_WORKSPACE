@@ -11,25 +11,23 @@ TYPES = [(TYPE_PROJECT, "Project"), (TYPE_SUPPLY, "Supply"), (TYPE_SERVICE, "Ser
 TYPE_NAMES = dict(TYPES)
 
 # number, name, description, responsible teams, types it applies to
+# Every work order starts with all stages - delete what the job doesn't need.
 STAGES = [
-    (1, "Sales Order / Customer PO", "Commercial and technical scope confirmation", ["ADM"],
-     [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
-    (2, "Engineering and Work Order Release", "Drawings, BOM, approvals and production instructions", ["ENG"],
-     [TYPE_PROJECT, TYPE_SERVICE]),
-    (3, "Procurement and Fabrication", "Material purchasing, manufacturing, assembly and quality checks", ["PRC", "WS"],
-     [TYPE_PROJECT, TYPE_SUPPLY]),
-    (4, "Factory Acceptance Testing (FAT)", "Equipment inspection, testing and release", ["ENG", "WS"], [TYPE_PROJECT]),
-    (5, "Packing and Delivery", "Logistics, dispatch and customer receipt", ["WH"], [TYPE_PROJECT, TYPE_SUPPLY]),
-    (6, "Site Installation / Supervision", "Mobilization, mechanical and electrical installation", ["SITE"],
-     [TYPE_PROJECT, TYPE_SERVICE]),
-    (7, "Pre-Commissioning and Site Acceptance Testing (SAT)",
-     "Safety checks, functional testing and agreed acceptance verification", ["SITE", "ENG"], [TYPE_PROJECT]),
-    (8, "Commissioning and Performance Trial", "Start-up, process testing and operational verification", ["ENG"],
-     [TYPE_PROJECT]),
-    (9, "Customer Handover", "Training, documentation and signed acceptance", ["ENG", "ADM"],
-     [TYPE_PROJECT, TYPE_SERVICE]),
-    (10, "Project Closure and Warranty", "Final costs, payments, outstanding items and after-sales support", ["ADM"],
-     [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (1, 'Sales Order / Customer PO', 'Customer PO received, sales order and job file opened', ['ADM'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (2, 'Design & Detailed Drawings', 'Design, detailed drawings and BOM, approval by customer', ['ENG'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (3, 'Material Procurement', 'Purchase orders to vendors, material received and checked', ['PRC'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (4, 'Manufacturing', 'Cutting, machining, welding and fabrication', ['WS'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (5, 'Finishing', 'Grinding, surface treatment, painting / polishing', ['WS'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (6, 'Final Assembly', 'Assembly of all parts and accessories', ['WS'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (7, 'Testing', 'Inspection and testing before dispatch (FAT)', ['ENG', 'WS'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (8, 'Packing', 'Packing, packing list and photos', ['WH'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (9, 'Delivery to Customer', 'Transport and delivery order signed by customer', ['WH'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (10, 'Site Installation Work', 'Mobilisation, safety and installation at site', ['SITE'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (11, 'Testing & Commissioning Work', 'Start-up, SAT and commissioning with the customer', ['ENG', 'SITE'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (12, 'As-Built Drawings', 'As-built drawings, manuals and documents handed over', ['ENG'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (13, 'Project Closure & Warranty', 'BAST / handover, final invoice and warranty', ['ADM'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (14, 'Maintenance & Service Work', 'Maintenance or service work at customer site', ['SITE', 'ENG'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
+    (15, 'Testing Work', 'Testing work and test report', ['ENG'], [TYPE_PROJECT, TYPE_SUPPLY, TYPE_SERVICE]),
 ]
 
 # Department order on the work order

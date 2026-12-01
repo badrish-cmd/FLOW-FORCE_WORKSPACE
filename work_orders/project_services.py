@@ -15,7 +15,8 @@ from django.utils import timezone
 
 from . import project_defaults as D
 from . import services as base
-from .models import (Attachment, RefDoc, SpecRow, Team, WODepartment, WOItem, WorkOrder, WorkOrderLine, WOStage)
+from .models import (Attachment, RefDoc, SpecRow, Team, WODepartment, WOItem, WOPerson, WorkOrder, WorkOrderLine,
+                     WOStage)
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -51,7 +52,7 @@ def _txt(v, n=255):
 # ================================================================== create
 
 @transaction.atomic
-def create(user, *, wo_type, pid, is_internal, reference, data, lines, pid_head=None):
+def create(user, *, wo_type, pid, is_internal, reference, data, lines, pid_head=None, copy_from=None):
     if not base.can_create(user):
         raise WorkOrderError("You don't have permission to create work orders.")
     if wo_type not in D.TYPE_NAMES:
@@ -68,6 +69,12 @@ def create(user, *, wo_type, pid, is_internal, reference, data, lines, pid_head=
     _apply_header(wo, data)
     wo.save()
     _set_lines(wo, lines)
+    if copy_from:
+        _copy_structure(copy_from, wo)
+        base.event(wo, "created", f"Draft created ({D.TYPE_NAMES[wo_type]}) - stages, people, tasks and checklist "
+                                  f"copied from {copy_from.display_number}", user)
+        sync_assignees(wo)
+        return wo
     for i, (num, name, desc, teams, _types) in enumerate(D.stages_for(wo_type)):
         WOStage.objects.create(work_order=wo, position=i, number=num, name=name, description=desc, teams=teams)
     teams = {t.code: t for t in Team.objects.filter(is_active=True)}
@@ -80,6 +87,29 @@ def create(user, *, wo_type, pid, is_internal, reference, data, lines, pid_head=
     return wo
 
 
+def copy_sources():
+    """Single work orders that can be copied from (newest first)."""
+    return (WorkOrder.objects.filter(layout=WorkOrder.LAYOUT_PROJECT).exclude(status=WorkOrder.STATUS_CANCELLED)
+            .order_by("-created_at"))
+
+
+def _copy_structure(src, wo):
+    """Stages (with people), departments (PIC, members), tasks and checklist, spec parameters - all open, no dates."""
+    for st in src.wo_stages.all():
+        n = WOStage.objects.create(work_order=wo, position=st.position, number=st.number, name=st.name,
+                                   description=st.description, teams=list(st.teams or []))
+        n.people.set(st.people.all())
+        n.other_people.set(st.other_people.all())
+    for d in src.departments.prefetch_related("members", "items"):
+        nd = WODepartment.objects.create(work_order=wo, team=d.team, position=d.position, pic=d.pic)
+        nd.members.set(d.members.all())
+        for it in d.items.all():
+            WOItem.objects.create(department=nd, kind=it.kind, position=it.position, text=it.text,
+                                  assigned_to=it.assigned_to, file_required=it.file_required)
+    for r in src.spec_rows.all():
+        SpecRow.objects.create(work_order=wo, position=r.position, parameter=r.parameter)
+
+
 def _new_department(wo, team, pos, wo_type=None):
     d = WODepartment.objects.create(work_order=wo, team=team, position=pos)
     for i, text in enumerate(D.tasks_for(team.code, wo_type or wo.wo_type)):
@@ -89,7 +119,7 @@ def _new_department(wo, team, pos, wo_type=None):
     return d
 
 
-HEADER_TEXT = ("customer_name", "customer_contact", "invoice_address", "delivery_address", "customer_po", "quotation_no",
+HEADER_TEXT = ("customer_name", "customer_contact", "enquiry_no", "invoice_address", "delivery_address", "customer_po", "quotation_no",
                "sales_order_no", "delivery_method", "title", "instructions", "notes")
 
 
@@ -113,7 +143,9 @@ def _set_lines(wo, lines):
         if desc:
             WorkOrderLine.objects.create(work_order=wo, position=i, description=desc, qty=ln.get("qty"),
                                          unit=(ln.get("unit") or "").strip()[:30], source_row_id=ln.get("row_id"),
-                                         rate=None, discount=None)
+                                         rate=None, discount=None,
+                                         line_type=WorkOrderLine.TYPE_WORK if ln.get("line_type") == WorkOrderLine.TYPE_WORK
+                                         else WorkOrderLine.TYPE_MATERIAL)
 
 
 # ================================================================== draft editing
@@ -136,6 +168,8 @@ def sync_assignees(wo):
             ids.add(d.pic_id)
         ids.update(m.id for m in d.members.all())
         ids.update(i.assigned_to_id for i in d.items.all() if i.assigned_to_id)
+    for st in wo.wo_stages.prefetch_related("people"):
+        ids.update(u.id for u in st.people.all())
     wo.assignees.set(User.objects.filter(pk__in=ids))
 
 
@@ -154,8 +188,49 @@ def update_header(wo, user, data, lines):
 def _stage_data(st, data):
     st.name = _txt(data.get("name")) or st.name
     st.description = _txt(data.get("description"))
-    st.teams = [c for c in (data.get("teams") or []) if c]
+    if "teams" in data:
+        st.teams = [c for c in (data.get("teams") or []) if c]
     st.target_date = data.get("target_date") or None
+
+
+def _stage_people(st, data):
+    """people: workspace user ids; other_people: WOPerson ids (no login)."""
+    if "people" in data:
+        st.people.set(User.objects.filter(pk__in=[int(i) for i in data.get("people") or [] if str(i).isdigit()],
+                                          is_active=True))
+    if "other_people" in data:
+        st.other_people.set(WOPerson.objects.filter(pk__in=[int(i) for i in data.get("other_people") or []
+                                                            if str(i).isdigit()]))
+
+
+def _renumber(wo):
+    for i, st in enumerate(wo.wo_stages.order_by("position", "number", "id")):
+        if st.position != i or st.number != i + 1:
+            WOStage.objects.filter(pk=st.pk).update(position=i, number=i + 1)
+
+
+@transaction.atomic
+def reorder_stages(wo, user, ids):
+    """Drag & drop: ids in the new order."""
+    wo.refresh_from_db()
+    _need_edit(user, wo)
+    pos = {int(i): n for n, i in enumerate(ids) if str(i).isdigit()}
+    for st in wo.wo_stages.all():
+        if st.id in pos:
+            WOStage.objects.filter(pk=st.pk).update(position=pos[st.id])
+    _renumber(wo)
+
+
+@transaction.atomic
+def reorder_items(wo, user, dept_id, ids):
+    """Drag & drop of tasks or checklist points inside one department."""
+    wo.refresh_from_db()
+    _need_edit(user, wo)
+    d = wo.departments.get(pk=dept_id)
+    pos = {int(i): n for n, i in enumerate(ids) if str(i).isdigit()}
+    for it in d.items.all():
+        if it.id in pos:
+            WOItem.objects.filter(pk=it.pk).update(position=pos[it.id])
 
 
 @transaction.atomic
@@ -169,6 +244,9 @@ def add_stage(wo, user, data):
                  number=(max([s.number for s in wo.wo_stages.all()] or [0]) + 1))
     _stage_data(st, data)
     st.save()
+    _stage_people(st, data)
+    _renumber(wo)
+    sync_assignees(wo)
     base.event(wo, "stage", f"Stage added: {st.name}", user)
     return st
 
@@ -180,6 +258,8 @@ def update_stage(wo, user, stage_id, data):
     st = wo.wo_stages.get(pk=stage_id)
     _stage_data(st, data)
     st.save()
+    _stage_people(st, data)
+    sync_assignees(wo)
     return st
 
 
@@ -190,6 +270,8 @@ def delete_stage(wo, user, stage_id):
     st = wo.wo_stages.get(pk=stage_id)
     base.event(wo, "stage", f"Stage removed: {st.name}", user)
     st.delete()
+    _renumber(wo)
+    sync_assignees(wo)
 
 
 @transaction.atomic
@@ -366,11 +448,16 @@ def can_tick(user, item):
 
 
 def can_mark_stage(user, stage):
+    """People on the stage (or, if nobody is on it, the stage's departments), coordinators and admins."""
     wo = stage.work_order
-    if wo.status not in LIVE or stage.done:
+    if wo.status not in LIVE or stage.status == WOStage.STATUS_DONE:
         return False
     if base.is_coordinator(user):
         return True
+    if stage.people.filter(pk=user.pk).exists():
+        return True
+    if stage.people.exists() or stage.other_people.exists():
+        return False
     return any(_in_dept(user, d) for d in wo.departments.filter(team__code__in=stage.teams or []))
 
 
@@ -448,12 +535,30 @@ def reopen_item(wo, user, item_id):
 
 
 @transaction.atomic
+def start_stage(wo, user, stage_id):
+    wo.refresh_from_db()
+    st = wo.wo_stages.get(pk=stage_id)
+    if not can_mark_stage(user, st):
+        raise WorkOrderError("Only the people on this stage (or a coordinator) can update it.")
+    if st.status != WOStage.STATUS_NOT_STARTED:
+        return st
+    st.status, st.started_by, st.started_at = WOStage.STATUS_IN_PROGRESS, user, timezone.now()
+    st.save()
+    _started(wo)
+    base.event(wo, "stage", f"Stage {st.number} started: {st.name}", user)
+    return st
+
+
+@transaction.atomic
 def mark_stage(wo, user, stage_id):
     wo.refresh_from_db()
     st = wo.wo_stages.get(pk=stage_id)
     if not can_mark_stage(user, st):
-        raise WorkOrderError("Only the responsible team (or a coordinator) can mark this stage done.")
+        raise WorkOrderError("Only the people on this stage (or a coordinator) can mark it done.")
     st.done, st.done_by, st.done_at = True, user, timezone.now()
+    st.status = WOStage.STATUS_DONE
+    if not st.started_at:
+        st.started_by, st.started_at = user, st.done_at
     st.save()
     _started(wo)
     base.event(wo, "stage", f"Stage {st.number} completed: {st.name}", user)
@@ -468,6 +573,7 @@ def reopen_stage(wo, user, stage_id):
     _reopen_check(user, wo)
     st = wo.wo_stages.get(pk=stage_id)
     st.done, st.done_by, st.done_at = False, None, None
+    st.status = WOStage.STATUS_IN_PROGRESS if st.started_at else WOStage.STATUS_NOT_STARTED
     st.save()
     _back_in_progress(wo)
     base.event(wo, "stage", f"Stage {st.number} reopened: {st.name}", user)
@@ -543,6 +649,7 @@ def _tick_mail(wo, dept, user, what):
 def _stage_mail(wo, st, user):
     """Stage completed: creator + GM, plus the tick list (PICs of the stage's teams, automation@, operations@)."""
     pics = [d.pic for d in wo.departments.filter(team__code__in=st.teams or []).select_related("pic") if d.pic]
+    pics += list(st.people.all())
     people = base.approvers() + ([wo.created_by] if wo.created_by else []) + pics
     msg = f"{user.full_name or user.email} marked stage {st.number} - {st.name} as completed."
     _mail(_emails(people, settings.WORK_ORDER_TICK_EMAILS), f"{wo.display_number} - Stage {st.number} completed: {st.name}",
@@ -573,7 +680,7 @@ def overdue_alerts(today=None):
         for st in wo.wo_stages.filter(done=False, target_date__lt=today):
             line = f"Stage {st.number} - {st.name} (target {st.target_date:%d/%m/%Y})"
             pics = [d.pic for d in wo.departments.filter(team__code__in=st.teams or []).select_related("pic")]
-            add(pics + [wo.created_by], line)
+            add(pics + list(st.people.all()) + [wo.created_by], line)
         for email, lines in per.items():
             _mail([email], f"Overdue on {wo.display_number} - {wo.pid_label}", "Overdue items",
                   f"These items on {wo.display_number} are past their target date:", wo, lines=lines)
@@ -630,9 +737,12 @@ def revise_project(wo, user):
             att_map[a.id] = b
         except Exception as e:
             logger.warning("copy attachment %s: %s", a.file.name, e)
-    for st in wo.wo_stages.all():
+    for st in wo.wo_stages.prefetch_related("people", "other_people"):
+        people, others = list(st.people.all()), list(st.other_people.all())
         st.pk, st.work_order = None, new
         st.save()
+        st.people.set(people)
+        st.other_people.set(others)
     for d in wo.departments.prefetch_related("members", "items"):
         members = list(d.members.all())
         items = list(d.items.all())
@@ -667,7 +777,7 @@ def carry_over_ticks(old, new):
     for st in new.wo_stages.filter(done=False):
         o = old_stages.get(st.name)
         if o and o.done:
-            st.done, st.done_by, st.done_at = True, o.done_by, o.done_at
+            st.done, st.done_by, st.done_at, st.status = True, o.done_by, o.done_at, WOStage.STATUS_DONE
             st.save()
 
 
@@ -691,7 +801,48 @@ def my_open_stages(user):
     seen = set()
     for d in depts:
         for st in d.work_order.wo_stages.filter(done=False):
-            if d.team.code in (st.teams or []) and st.id not in seen:
+            if d.team.code in (st.teams or []) and st.id not in seen and not st.people.exists():
                 seen.add(st.id)
                 out.append(st)
+    for st in (WOStage.objects.filter(people=user, done=False, work_order__status__in=LIVE,
+                                      work_order__layout=WorkOrder.LAYOUT_PROJECT).select_related("work_order")):
+        if st.id not in seen:
+            seen.add(st.id)
+            out.append(st)
     return out
+
+
+# ================================================================== people without login
+
+def save_person(user, *, person_id=None, name, designation="", email="", delete=False):
+    if not base.is_admin(user) and not base.can_create(user):
+        raise WorkOrderError("Only admins and work order creators can edit this list.")
+    p = WOPerson.objects.filter(pk=person_id).first() if person_id else None
+    if delete and p:
+        p.is_active = False
+        p.save(update_fields=["is_active"])
+        return p
+    name = _txt(name, 120)
+    if not name:
+        raise WorkOrderError("Type the name.")
+    p = p or WOPerson()
+    p.name, p.designation, p.email, p.is_active = name, _txt(designation, 120), _txt(email, 254), True
+    p.save()
+    return p
+
+
+def stage_mail_on_issue(wo):
+    """When the work order is issued: everyone on a stage gets the list of his stages with target dates.
+    Workspace users get it inside their work order mail; people without login get a short mail if they have one."""
+    per_user, per_person = {}, {}
+    for st in wo.wo_stages.prefetch_related("people", "other_people"):
+        line = f"Stage {st.number} - {st.name}" + (f" (target {st.target_date:%d/%m/%Y})" if st.target_date else "")
+        for u in st.people.all():
+            per_user.setdefault(u.id, []).append(line)
+        for p in st.other_people.all():
+            if p.email:
+                per_person.setdefault(p.email.lower(), []).append(line)
+    for email, lines in per_person.items():
+        _mail([email], f"Your stages on {wo.display_number} - {wo.pid_label}", "Your stages on this work order",
+              "You are on these stages of the work order:", wo, lines=lines)
+    return per_user
