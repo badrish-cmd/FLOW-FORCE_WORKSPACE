@@ -399,14 +399,60 @@ def save_spec(wo, user, rows, docs):
         SpecRow.objects.create(work_order=wo, position=i, parameter=_txt(r.get("parameter"), 120) or "-",
                                requirement=req, final=fin, reason=_txt(r.get("reason")),
                                changed=bool(r.get("changed")) or bool(req and fin and req != fin))
-    wo.ref_docs.all().delete()
-    for i, r in enumerate(docs):
-        if not _txt(r.get("document")):
-            continue
-        RefDoc.objects.create(work_order=wo, position=i, document=_txt(r.get("document")), reference=_txt(r.get("reference")),
-                              revision=_txt(r.get("revision"), 40), doc_date=r.get("doc_date") or None,
-                              source=_txt(r.get("source"), 120))
+    if docs is not None:        # documents are added / removed one by one (add_ref_doc) - kept for old callers
+        wo.ref_docs.all().delete()
+        for i, r in enumerate(docs):
+            if not _txt(r.get("document")):
+                continue
+            RefDoc.objects.create(work_order=wo, position=i, document=_txt(r.get("document")),
+                                  reference=_txt(r.get("reference")), revision=_txt(r.get("revision"), 40),
+                                  doc_date=r.get("doc_date") or None, source=_txt(r.get("source"), 120))
     base.event(wo, "spec", "Specification (page 2) saved", user)
+
+
+def can_manage_docs(user, wo):
+    """Customer confirmation & documents: added any time until the work order is closed (spec editors / creator)."""
+    if not wo.is_project or wo.status in (WorkOrder.STATUS_CLOSED, WorkOrder.STATUS_CANCELLED, WorkOrder.STATUS_REVISED):
+        return False
+    return can_edit(user, wo) or base.is_spec_editor(user)
+
+
+@transaction.atomic
+def add_ref_doc(wo, user, *, document, reference="", revision="", doc_date=None, source="", file=None):
+    wo.refresh_from_db()
+    if not can_manage_docs(user, wo):
+        raise WorkOrderError("You can't add documents to this work order.")
+    if not _txt(document) and not file:
+        raise WorkOrderError("Type what the document is (e.g. Customer PO, Approved drawing) or attach the file.")
+    att = None
+    if file:
+        base.validate_file(file)
+        att = Attachment(work_order=wo, uploaded_by=user, by_assignee=False, include_in_pdf=False,
+                         original_name=os.path.basename(file.name)[:255],
+                         caption=(_txt(document) or "Customer document")[:255])
+        att.file.save(os.path.basename(file.name), file, save=True)
+    last = wo.ref_docs.order_by("-position").first()
+    doc = RefDoc.objects.create(work_order=wo, position=(last.position + 1) if last else 0,
+                                document=_txt(document) or os.path.basename(file.name)[:255],
+                                reference=_txt(reference), revision=_txt(revision, 40), doc_date=doc_date or None,
+                                source=_txt(source, 120), attachment=att, uploaded_by=user)
+    base.event(wo, "spec", f"Document added: {doc.document}" + (f" ({doc.reference})" if doc.reference else ""), user)
+    return doc
+
+
+@transaction.atomic
+def delete_ref_doc(wo, user, doc_id):
+    wo.refresh_from_db()
+    doc = wo.ref_docs.get(pk=doc_id)
+    if not (can_manage_docs(user, wo) and (wo.spec_status == WorkOrder.SPEC_PENDING or base.is_admin(user)
+                                           or doc.uploaded_by_id == user.id)):
+        raise WorkOrderError("This document can't be removed any more.")
+    base.event(wo, "spec", f"Document removed: {doc.document}", user)
+    att = doc.attachment
+    doc.delete()
+    if att:
+        att.file.delete(save=False)
+        att.delete()
 
 
 @transaction.atomic
@@ -756,7 +802,7 @@ def revise_project(wo, user):
         r.pk, r.work_order = None, new
         r.save()
     for r in wo.ref_docs.all():
-        r.pk, r.work_order = None, new
+        r.pk, r.work_order, r.attachment = None, new, att_map.get(r.attachment_id)
         r.save()
     sync_assignees(new)
     base.event(new, "created", f"Revision {new.revision} of {wo.number} started (ticks kept)", user)
@@ -846,3 +892,58 @@ def stage_mail_on_issue(wo):
         _mail([email], f"Your stages on {wo.display_number} - {wo.pid_label}", "Your stages on this work order",
               "You are on these stages of the work order:", wo, lines=lines)
     return per_user
+
+
+# ================================================================== standard stages
+
+STAGE_KEYS = {1: ("sales order", "customer po"), 2: ("design",), 3: ("procure",), 4: ("manufactur", "fabricat"),
+              5: ("finish", "paint"), 6: ("assembl",), 7: ("testing",), 8: ("pack",), 9: ("deliver",),
+              10: ("install",), 11: ("commission",), 12: ("as-built", "as built"), 13: ("closure", "warranty"),
+              14: ("maintenance", "service"), 15: ("testing work",)}
+
+
+def _std_index(name):
+    n = (name or "").lower()
+    for k in (15, 12, 11, 14, 13, 1, 2, 3, 4, 5, 6, 8, 9, 10, 7):     # most specific first
+        if any(w in n for w in STAGE_KEYS[k]):
+            return k
+    return None
+
+
+@transaction.atomic
+def add_standard_stages(wo, user):
+    """Draft: add every standard stage that isn't on the work order yet (same name), each at its usual place.
+    Existing stages stay - delete the ones you don't need."""
+    wo.refresh_from_db()
+    _need_edit(user, wo)
+    existing = list(wo.wo_stages.order_by("position", "id"))
+    names = {st.name.strip().lower() for st in existing}
+    added = []
+    for num, name, desc, teams, _types in D.STAGES:
+        if name.strip().lower() not in names:
+            added.append(WOStage.objects.create(work_order=wo, position=999, number=num, name=name, description=desc,
+                                                teams=teams))
+    if not added:
+        return []
+    keyed, last = [], 0.0
+    for st in existing:            # existing keep their order; a recognised one sits at its standard place
+        k = _std_index(st.name)
+        last = float(k) - 0.1 if k else last + 0.01
+        keyed.append((last, st))
+    for st in added:
+        keyed.append((float(st.number), st))
+    for i, (_k, st) in enumerate(sorted(keyed, key=lambda x: x[0])):
+        WOStage.objects.filter(pk=st.pk).update(position=i)
+    _renumber(wo)
+    base.event(wo, "stage", f"{len(added)} standard stage(s) added", user)
+    return added
+
+
+def pick_people():
+    """One list for stage pickers: every active workspace employee (always up to date with Employees) plus the
+    extra names from Team Access, sorted by name."""
+    out = [{"key": f"u{u.id}", "field": "people", "id": u.id, "name": (u.full_name or u.email).strip(),
+            "designation": getattr(u, "designation", "")} for u in base.employees()]
+    out += [{"key": f"p{p.id}", "field": "other_people", "id": p.id, "name": p.name.strip(), "designation": p.designation}
+            for p in WOPerson.objects.filter(is_active=True)]
+    return sorted(out, key=lambda x: x["name"].upper())

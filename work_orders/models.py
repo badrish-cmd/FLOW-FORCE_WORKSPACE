@@ -497,7 +497,7 @@ class SpecRow(models.Model):
 
 
 class RefDoc(models.Model):
-    """Page 2 - B: reference documents."""
+    """Page 2 - B: customer confirmation & documents (any number, each can carry a file)."""
     work_order = models.ForeignKey(WorkOrder, on_delete=models.CASCADE, related_name="ref_docs")
     position = models.PositiveIntegerField(default=0)
     document = models.CharField(max_length=255)
@@ -505,6 +505,10 @@ class RefDoc(models.Model):
     revision = models.CharField(max_length=40, blank=True)
     doc_date = models.DateField(null=True, blank=True)
     source = models.CharField(max_length=120, blank=True)
+    attachment = models.ForeignKey("Attachment", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True, null=True)
 
     class Meta:
         ordering = ["position", "id"]

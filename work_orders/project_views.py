@@ -149,6 +149,7 @@ def detail(request, wo):
     for st in stages:
         st.work_order = wo
         st.can_mark = ps.can_mark_stage(u, st)
+        st.sel = {f"u{x.id}" for x in st.people.all()} | {f"p{x.id}" for x in st.other_people.all()}
     used = {d.team_id for d in depts}
     editing = ps.can_edit(u, wo)
     return render(request, "work_orders/project_detail.html", _ctx(
@@ -156,13 +157,14 @@ def detail(request, wo):
         spec_rows=wo.spec_rows.all(), ref_docs=wo.ref_docs.all(), editing=editing,
         free_teams=Team.objects.filter(is_active=True).exclude(pk__in=used), all_teams=Team.objects.filter(is_active=True),
         employees=services.employees(), dept_labels=ps.DEPT_LABELS,
-        other_people=WOPerson.objects.filter(is_active=True),
+        other_people=WOPerson.objects.filter(is_active=True), pick_people=ps.pick_people(),
         attachments=wo.attachments.select_related("uploaded_by"), notes_list=wo.progress_notes.select_related("author"),
         events=wo.events.select_related("user")[:80], revisions=wo.revisions.all(),
         can_submit=editing, can_delete=services.can_delete(u, wo),
         can_decide=wo.status == WorkOrder.STATUS_IN_REVIEW and services.can_approve(u),
         can_work=services.can_work(u, wo), can_close=services.can_close(u, wo), is_admin=services.is_admin(u),
-        can_spec=ps.can_edit_spec(u, wo), can_confirm=ps.can_confirm_spec(u, wo),
+        can_spec=ps.can_edit_spec(u, wo), can_confirm=ps.can_confirm_spec(u, wo), can_docs=ps.can_manage_docs(u, wo),
+        ref_docs_full=wo.ref_docs.select_related("attachment", "uploaded_by"),
         can_cancel=wo.status in WorkOrder.ACTIVE + (WorkOrder.STATUS_DONE,) and (services.can_approve(u) or services.is_admin(u)),
         can_revise=wo.status in WorkOrder.ACTIVE + (WorkOrder.STATUS_DONE,) and (services.can_approve(u) or services.can_create(u)),
         is_project=True))
@@ -332,10 +334,41 @@ def spec_save(request, pk):
     rows = [{"parameter": a, "requirement": b, "final": c, "reason": r, "changed": str(i) in changed}
             for i, (a, b, c, r) in enumerate(zip(P.getlist("spec_parameter"), P.getlist("spec_requirement"),
                                                  P.getlist("spec_final"), P.getlist("spec_reason")))]
-    docs = [{"document": a, "reference": b, "revision": c, "doc_date": _date(dt), "source": s}
-            for a, b, c, dt, s in zip(P.getlist("doc_document"), P.getlist("doc_reference"), P.getlist("doc_revision"),
-                                      P.getlist("doc_date"), P.getlist("doc_source"))]
-    return _go(request, wo, lambda: ps.save_spec(wo, request.user, rows, docs), "Specification saved.", anchor="spec")
+    return _go(request, wo, lambda: ps.save_spec(wo, request.user, rows, None), "Specification saved.", anchor="spec")
+
+
+@login_required
+@require_POST
+def doc_add(request, pk):
+    wo = _get(request, pk)
+    P = request.POST
+    return _go(request, wo, lambda: ps.add_ref_doc(wo, request.user, document=P.get("document", ""),
+                                                   reference=P.get("reference", ""), revision=P.get("revision", ""),
+                                                   doc_date=_date(P.get("doc_date")), source=P.get("source", ""),
+                                                   file=request.FILES.get("file")),
+               "Document added.", anchor="docs")
+
+
+@login_required
+@require_POST
+def doc_delete(request, pk, doc_id):
+    wo = _get(request, pk)
+    return _go(request, wo, lambda: ps.delete_ref_doc(wo, request.user, doc_id), "Document removed.", anchor="docs")
+
+
+@login_required
+@require_POST
+def stages_standard(request, pk):
+    wo = _get(request, pk)
+    out = {}
+
+    def run():
+        out["n"] = len(ps.add_standard_stages(wo, request.user))
+    resp = _go(request, wo, run, anchor="workflow")
+    if "n" in out:
+        messages.success(request, f"{out['n']} standard stage(s) added - drag or delete as needed." if out["n"]
+                         else "All standard stages are already on this work order.")
+    return resp
 
 
 @login_required
@@ -343,9 +376,14 @@ def spec_save(request, pk):
 def spec_confirm(request, pk):
     wo = _get(request, pk)
     P = request.POST
-    return _go(request, wo, lambda: ps.confirm_spec(wo, request.user, customer_by=P.get("customer_by"),
-                                                    customer_date=_date(P.get("customer_date")), method=P.get("method")),
-               "Specification confirmed.", anchor="spec")
+    def run():
+        ps.confirm_spec(wo, request.user, customer_by=P.get("customer_by"), customer_date=_date(P.get("customer_date")),
+                        method=P.get("method"))
+        if request.FILES.get("file"):
+            ps.add_ref_doc(wo, request.user, document="Customer confirmation", reference=P.get("method", ""),
+                           doc_date=_date(P.get("customer_date")), source=P.get("customer_by", ""),
+                           file=request.FILES["file"])
+    return _go(request, wo, run, "Specification confirmed.", anchor="docs")
 
 
 # ---------------------------------------------------------------- my tasks

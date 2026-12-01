@@ -346,13 +346,15 @@ def _page2(wo, depts):
                               ("TOPPADDING", (0, 0), (-1, -1), 2.2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2)]))
     story += [spt, Spacer(1, 2 * mm)]
 
-    docs = list(wo.ref_docs.all())
+    docs = list(wo.ref_docs.select_related("attachment"))
     if docs:
-        story.append(section("B.  REFERENCE DOCUMENTS"))
-        dd = [[P("Document", "th"), P("Number / reference", "th"), P("Revision", "thc"), P("Date", "thc"), P("From", "th")]]
+        story.append(section("B.  CUSTOMER CONFIRMATION & DOCUMENTS"))
+        dd = [[P("Document", "th"), P("Number / reference", "th"), P("Revision", "thc"), P("Date", "thc"), P("From", "th"),
+               P("File", "th")]]
         dd += [[P(e(r.document)), P(e(r.reference) or "-", "b"), P(e(r.revision) or "-", "c"), P(d(r.doc_date), "c"),
-                P(e(r.source) or "-")] for r in docs]
-        dt = Table(dd, colWidths=[80 * mm, 80 * mm, 24 * mm, 26 * mm, W - 210 * mm], repeatRows=1)
+                P(e(r.source) or "-"), P(e(r.attachment.filename) if r.attachment_id and r.attachment else "-", "s")]
+               for r in docs]
+        dt = Table(dd, colWidths=[70 * mm, 66 * mm, 20 * mm, 24 * mm, 40 * mm, W - 220 * mm], repeatRows=1)
         dt.setStyle(_grid_style())
         story += [dt, Spacer(1, 2 * mm)]
 

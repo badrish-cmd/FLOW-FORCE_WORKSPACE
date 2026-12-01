@@ -317,14 +317,17 @@ class SingleWorkOrderTests(TestCase):
         self.login(self.creator)
         self.client.post(reverse("work_orders:spec_save", args=[wo.id]), {
             "spec_parameter": ["Material", "Finish"], "spec_requirement": ["Mild steel", "Painted"],
-            "spec_final": ["SS400", "Painted"], "spec_reason": ["Customer asked", ""], "spec_changed": [],
-            "doc_document": ["Customer spec"], "doc_reference": ["SPEC-1"], "doc_revision": ["0"], "doc_date": ["2026-11-02"],
-            "doc_source": ["Customer"]})
+            "spec_final": ["SS400", "Painted"], "spec_reason": ["Customer asked", ""], "spec_changed": []})
+        self.client.post(reverse("work_orders:doc_add", args=[wo.id]), {
+            "document": "Customer spec", "reference": "SPEC-1", "revision": "0", "doc_date": "2026-11-02", "source": "Customer",
+            "file": SimpleUploadedFile("spec.pdf", b"%PDF-1.4", content_type="application/pdf")})
         rows = list(wo.spec_rows.all())
         self.assertEqual([r.parameter for r in rows], ["Material", "Finish"])
         self.assertTrue(rows[0].changed)            # requirement != final
         self.assertFalse(rows[1].changed)
-        self.assertEqual(wo.ref_docs.get().reference, "SPEC-1")
+        doc = wo.ref_docs.get()
+        self.assertEqual(doc.reference, "SPEC-1")
+        self.assertTrue(doc.attachment and doc.attachment.filename.endswith(".pdf"))
         self.issue(wo)
         wo.refresh_from_db()
         self.assertFalse(ps.can_edit_spec(self.andi, wo))             # no Spec editor level
@@ -537,7 +540,7 @@ class StagePeopleAndDragTests(SingleWorkOrderTests):
     def test_people_without_login_list(self):
         from .models import WOPerson
         self.assertEqual(set(WOPerson.objects.values_list("name", flat=True)),
-                         {"Lia Afrianti", "Heri Setiwan", "Asep Sugianto", "Dikka Agustian"})
+                         {"Lia Afrianti", "Heri Setiwan", "Asep Sugianto", "Dikka Agustian", "David"})
         self.assertEqual(WOPerson.objects.get(name="Lia Afrianti").email, "sales@flowforceengineering.com")
         self.login(self.admin)
         self.client.post(reverse("work_orders:access"), {"person_action": "save", "name": "Budi", "designation": "Welder"})
@@ -546,7 +549,9 @@ class StagePeopleAndDragTests(SingleWorkOrderTests):
         self.client.post(reverse("work_orders:access"), {"person_action": "delete", "person_id": p.id, "name": p.name})
         p.refresh_from_db()
         self.assertFalse(p.is_active)
-        self.assertContains(self.client.get(reverse("work_orders:access")), "People without a workspace login")
+        r = self.client.get(reverse("work_orders:access"))
+        self.assertContains(r, "More names for work order stages")
+        self.assertNotContains(r, "login")
         # Lia gets her stage list by mail when the work order is issued
         wo = self.create()
         wo.wo_stages.get(name="Sales Order / Customer PO").other_people.set([WOPerson.objects.get(name="Lia Afrianti")])
@@ -554,3 +559,66 @@ class StagePeopleAndDragTests(SingleWorkOrderTests):
             self.issue(wo)
         self.assertTrue(EmailLog.objects.filter(recipient_email="sales@flowforceengineering.com",
                                                 subject__contains="Your stages").exists())
+
+
+class DocumentsAndStandardStagesTests(SingleWorkOrderTests):
+    def test_add_many_documents_and_confirmation_file(self):
+        wo = self.create()
+        self.login(self.creator)
+        for n in range(3):
+            self.client.post(reverse("work_orders:doc_add", args=[wo.id]), {"document": f"Doc {n}", "reference": f"R{n}"})
+        self.assertEqual(wo.ref_docs.count(), 3)
+        r = self.client.get(reverse("work_orders:detail", args=[wo.id]))
+        self.assertContains(r, "Customer confirmation &amp; documents")
+        self.assertNotContains(r, "Reference documents")
+        self.issue(wo)
+        ps.save_spec(wo, self.spec, [{"parameter": "Material", "requirement": "MS", "final": "SS400"}], None)
+        self.assertEqual(wo.ref_docs.count(), 3)                 # saving the spec keeps the documents
+        self.login(self.spec)
+        self.client.post(reverse("work_orders:spec_confirm", args=[wo.id]), {
+            "customer_by": "Pak Bambang - Engineering Manager", "customer_date": "2026-12-01", "method": "by email",
+            "file": SimpleUploadedFile("confirm.pdf", b"%PDF-1.4", content_type="application/pdf")})
+        wo.refresh_from_db()
+        self.assertEqual(wo.spec_status, WorkOrder.SPEC_CONFIRMED)
+        conf = wo.ref_docs.get(document="Customer confirmation")
+        self.assertTrue(conf.attachment)
+        # documents can still be added after confirmation; removing needs admin / the uploader
+        ps.add_ref_doc(wo, self.spec, document="Signed drawing")
+        with self.assertRaises(services.WorkOrderError):
+            ps.delete_ref_doc(wo, self.andi, conf.id)
+        ps.delete_ref_doc(wo, self.admin, conf.id)
+        self.assertFalse(wo.ref_docs.filter(document="Customer confirmation").exists())
+        import io
+        from pypdf import PdfReader
+        from .pdf_project import render_project_pdf
+        text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(render_project_pdf(wo))).pages)
+        self.assertIn("CUSTOMER CONFIRMATION & DOCUMENTS", text)
+
+    def test_add_missing_standard_stages_keeps_existing(self):
+        wo = self.create()
+        for st in wo.wo_stages.exclude(name__in=["Sales Order / Customer PO", "Packing", "Project Closure & Warranty"]):
+            ps.delete_stage(wo, self.creator, st.id)
+        ps.update_stage(wo, self.creator, wo.wo_stages.get(name="Packing").id,
+                        {"name": "Packing and Delivery", "people": [self.sari.id]})
+        self.assertEqual(wo.wo_stages.count(), 3)
+        self.login(self.creator)
+        self.client.post(reverse("work_orders:stages_standard", args=[wo.id]))
+        names = list(wo.wo_stages.values_list("name", flat=True))
+        self.assertEqual(len(names), 3 + 13)                       # 15 standard, "Packing" renamed -> it comes back
+        self.assertEqual(names[0], "Sales Order / Customer PO")
+        self.assertLess(names.index("Packing and Delivery"), names.index("Delivery to Customer"))
+        self.assertEqual(list(wo.wo_stages.get(name="Packing and Delivery").people.all()), [self.sari])
+        self.assertEqual([s.number for s in wo.wo_stages.all()], list(range(1, 17)))
+        self.client.post(reverse("work_orders:stages_standard", args=[wo.id]))
+        self.assertEqual(wo.wo_stages.count(), 16)                 # nothing new the second time
+
+    def test_one_sorted_people_list_with_david(self):
+        names = [p["name"] for p in ps.pick_people()]
+        self.assertIn("David", names)
+        self.assertIn("Lia Afrianti", names)
+        self.assertIn("Andi", names)
+        self.assertEqual(names, sorted(names, key=str.upper))
+        wo = self.create()
+        self.login(self.creator)
+        r = self.client.get(reverse("work_orders:detail", args=[wo.id]))
+        self.assertNotContains(r, "no login")

@@ -116,8 +116,7 @@
                 <div class="w-full">
                     <div class="mb-1 text-xs font-semibold text-slate-600">People on this stage</div>
                     <div class="grid max-h-40 gap-1 overflow-y-auto rounded border border-slate-200 p-2 sm:grid-cols-3">
-                        {% for e in employees %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="people" value="{{ e.id }}" {% if e in st.people.all %}checked{% endif %}>{{ e.full_name|default:e.email }}{% if e.designation %} <span class="text-slate-400">- {{ e.designation }}</span>{% endif %}</label>{% endfor %}
-                        {% for p in other_people %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="other_people" value="{{ p.id }}" {% if p in st.other_people.all %}checked{% endif %}>{{ p.name }} <span class="text-[10px] text-amber-700">(no login)</span></label>{% endfor %}
+                        {% for pp in pick_people %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="{{ pp.field }}" value="{{ pp.id }}" {% if pp.key in st.sel %}checked{% endif %}>{{ pp.name }}{% if pp.designation %} <span class="text-slate-400">- {{ pp.designation }}</span>{% endif %}</label>{% endfor %}
                     </div>
                 </div>
                 <div class="flex w-full gap-2"><button class="btn-s bg-slate-800 text-white">Save</button>
@@ -130,7 +129,8 @@
         </div>
         {% if editing %}
         <div x-data="{ open: false }" class="mt-2 border-t border-slate-100 pt-3">
-            <button type="button" @click="open = !open" class="btn-s bg-blue-600 text-white"><i class="fas fa-plus mr-1"></i>Add stage</button>
+            <div class="flex flex-wrap gap-2"><button type="button" @click="open = !open" class="btn-s bg-blue-600 text-white"><i class="fas fa-plus mr-1"></i>Add stage</button>
+            <form method="post" action="{% url 'work_orders:stages_standard' wo.id %}">{% csrf_token %}<button class="btn-s border border-slate-300 text-slate-700" title="Adds every standard stage that isn't on this work order yet"><i class="fas fa-layer-group mr-1"></i>Add missing standard stages</button></form></div>
             <form x-show="open" x-cloak method="post" action="{% url 'work_orders:stage_add' wo.id %}" class="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3">{% csrf_token %}
                 <input name="name" required placeholder="New stage name" list="stage-names" class="inp min-w-[200px] flex-1">
                 <datalist id="stage-names"><option value="Design & Detailed Drawings"><option value="Material Procurement"><option value="Manufacturing"><option value="Finishing"><option value="Final Assembly"><option value="Testing"><option value="Packing"><option value="Delivery to Customer"><option value="Site Installation Work"><option value="Testing & Commissioning Work"><option value="As-Built Drawings"><option value="Project Closure & Warranty"><option value="Maintenance & Service Work"><option value="Testing Work"></datalist>
@@ -139,8 +139,7 @@
                 <div class="w-full">
                     <div class="mb-1 text-xs font-semibold text-slate-600">People on this stage</div>
                     <div class="grid max-h-40 gap-1 overflow-y-auto rounded border border-slate-200 p-2 sm:grid-cols-3">
-                        {% for e in employees %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="people" value="{{ e.id }}" >{{ e.full_name|default:e.email }}{% if e.designation %} <span class="text-slate-400">- {{ e.designation }}</span>{% endif %}</label>{% endfor %}
-                        {% for p in other_people %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="other_people" value="{{ p.id }}" >{{ p.name }} <span class="text-[10px] text-amber-700">(no login)</span></label>{% endfor %}
+                        {% for pp in pick_people %}<label class="flex items-center gap-1 text-xs"><input type="checkbox" name="{{ pp.field }}" value="{{ pp.id }}" >{{ pp.name }}{% if pp.designation %} <span class="text-slate-400">- {{ pp.designation }}</span>{% endif %}</label>{% endfor %}
                     </div>
                 </div>
                 <button class="btn-s bg-blue-600 text-white">Add stage (goes to the end - drag it where you want)</button>
@@ -217,27 +216,50 @@
             <tbody>{% for r in spec_rows %}<tr class="align-top"><td class="p-1"><input name="spec_parameter" value="{{ r.parameter }}" class="inp w-full"></td><td class="p-1"><textarea name="spec_requirement" rows="1" class="inp w-full">{{ r.requirement }}</textarea></td><td class="p-1"><textarea name="spec_final" rows="1" class="inp w-full bg-emerald-50">{{ r.final }}</textarea></td><td class="p-1 text-center"><input type="checkbox" class="chg" {% if r.changed %}checked{% endif %}></td><td class="p-1"><input name="spec_reason" value="{{ r.reason }}" class="inp w-full"></td><td class="p-1"><button type="button" class="del-row text-slate-400 hover:text-red-600"><i class="fas fa-times"></i></button></td></tr>{% endfor %}</tbody></table>
             <template id="spec-tpl"><tr class="align-top"><td class="p-1"><input name="spec_parameter" class="inp w-full"></td><td class="p-1"><textarea name="spec_requirement" rows="1" class="inp w-full"></textarea></td><td class="p-1"><textarea name="spec_final" rows="1" class="inp w-full bg-emerald-50"></textarea></td><td class="p-1 text-center"><input type="checkbox" class="chg"></td><td class="p-1"><input name="spec_reason" class="inp w-full"></td><td class="p-1"><button type="button" class="del-row text-slate-400 hover:text-red-600"><i class="fas fa-times"></i></button></td></tr></template>
             <button type="button" data-add="spec" class="mt-1 btn-s border border-slate-300 text-slate-600"><i class="fas fa-plus mr-1"></i>Row</button>
-            <h3 class="mb-1 mt-4 text-sm font-semibold text-slate-800">Reference documents</h3>
-            <table class="min-w-full text-xs" id="doc-rows"><thead class="bg-slate-600 text-left text-white"><tr><th class="px-1 py-1">Document</th><th class="px-1 py-1">Number / reference</th><th class="px-1 py-1">Revision</th><th class="px-1 py-1">Date</th><th class="px-1 py-1">From</th><th></th></tr></thead>
-            <tbody>{% for r in ref_docs %}<tr><td class="p-1"><input name="doc_document" value="{{ r.document }}" class="inp w-full"></td><td class="p-1"><input name="doc_reference" value="{{ r.reference }}" class="inp w-full"></td><td class="p-1"><input name="doc_revision" value="{{ r.revision }}" class="inp w-20"></td><td class="p-1"><input type="date" name="doc_date" value="{{ r.doc_date|date:'Y-m-d' }}" class="inp"></td><td class="p-1"><input name="doc_source" value="{{ r.source }}" class="inp w-full"></td><td class="p-1"><button type="button" class="del-row text-slate-400 hover:text-red-600"><i class="fas fa-times"></i></button></td></tr>{% endfor %}</tbody></table>
-            <template id="doc-tpl"><tr><td class="p-1"><input name="doc_document" class="inp w-full"></td><td class="p-1"><input name="doc_reference" class="inp w-full"></td><td class="p-1"><input name="doc_revision" class="inp w-20"></td><td class="p-1"><input type="date" name="doc_date" class="inp"></td><td class="p-1"><input name="doc_source" class="inp w-full"></td><td class="p-1"><button type="button" class="del-row text-slate-400 hover:text-red-600"><i class="fas fa-times"></i></button></td></tr></template>
-            <button type="button" data-add="doc" class="mt-1 btn-s border border-slate-300 text-slate-600"><i class="fas fa-plus mr-1"></i>Document</button>
             <div class="mt-3 text-right"><button class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Save specification</button></div>
         </form>
         {% else %}
         <table class="min-w-full text-xs"><thead class="bg-slate-600 text-left text-white"><tr><th class="px-2 py-1">#</th><th class="px-2 py-1">Item / parameter</th><th class="px-2 py-1">Customer requirement</th><th class="px-2 py-1">Final specification confirmed</th><th class="px-2 py-1">Changed</th><th class="px-2 py-1">Reason / remarks</th></tr></thead>
         <tbody class="divide-y divide-slate-100">{% for r in spec_rows %}<tr><td class="px-2 py-1 text-slate-400">{{ forloop.counter }}</td><td class="px-2 py-1 font-semibold">{{ r.parameter }}</td><td class="whitespace-pre-wrap px-2 py-1">{{ r.requirement|default:"—" }}</td><td class="whitespace-pre-wrap bg-emerald-50 px-2 py-1 font-semibold">{{ r.final|default:"Pending" }}</td><td class="px-2 py-1">{% if r.changed %}<i class="fas fa-check text-emerald-600"></i>{% endif %}</td><td class="px-2 py-1 text-slate-500">{{ r.reason }}</td></tr>{% empty %}<tr><td colspan="6" class="px-2 py-2 text-slate-500">No specification rows.</td></tr>{% endfor %}</tbody></table>
-        {% if ref_docs %}<h3 class="mb-1 mt-3 text-sm font-semibold text-slate-800">Reference documents</h3>
-        <ul class="text-xs text-slate-700">{% for r in ref_docs %}<li>{{ r.document }} · <b>{{ r.reference }}</b> {{ r.revision }} · {{ r.doc_date|date:"d/m/Y" }} · {{ r.source }}</li>{% endfor %}</ul>{% endif %}
         {% endif %}
+    </div>
+
+    <!-- CUSTOMER CONFIRMATION & DOCUMENTS -->
+    <div id="docs" class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 class="font-semibold text-slate-900">Customer confirmation &amp; documents</h2>
+            <span class="text-xs text-slate-500">Customer PO, approved drawings, confirmation mail, MOM, datasheets ... add as many as needed</span></div>
         {% if wo.spec_status == 'CONFIRMED' %}
-        <div class="mt-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900">Confirmed by customer: <b>{{ wo.spec_customer_by }}</b> · {{ wo.spec_customer_date|date:"d/m/Y" }}{% if wo.spec_customer_method %} · {{ wo.spec_customer_method }}{% endif %} &nbsp;|&nbsp; Confirmed by Flow Force: <b>{{ wo.spec_confirmed_by.full_name }}</b> · {{ wo.spec_confirmed_at|date:"d/m/Y" }}</div>
-        {% elif can_confirm %}
-        <form method="post" action="{% url 'work_orders:spec_confirm' wo.id %}" class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm" onsubmit="return confirm('Confirm the final specification? After this, changes are made only by revision.')">{% csrf_token %}
+        <div class="mb-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900"><i class="fas fa-check-circle mr-1"></i>Specification confirmed by customer: <b>{{ wo.spec_customer_by }}</b> · {{ wo.spec_customer_date|date:"d/m/Y" }}{% if wo.spec_customer_method %} · {{ wo.spec_customer_method }}{% endif %} &nbsp;|&nbsp; Confirmed by Flow Force: <b>{{ wo.spec_confirmed_by.full_name }}</b> · {{ wo.spec_confirmed_at|date:"d/m/Y" }}</div>
+        {% endif %}
+        <table class="min-w-full text-xs">
+            <thead class="bg-slate-600 text-left text-white"><tr><th class="px-2 py-1">#</th><th class="px-2 py-1">Document</th><th class="px-2 py-1">Number / reference</th><th class="px-2 py-1">Rev.</th><th class="px-2 py-1">Date</th><th class="px-2 py-1">From</th><th class="px-2 py-1">File</th><th></th></tr></thead>
+            <tbody class="divide-y divide-slate-100">
+            {% for r in ref_docs_full %}
+            <tr><td class="px-2 py-1.5 text-slate-400">{{ forloop.counter }}</td><td class="px-2 py-1.5 font-semibold">{{ r.document }}</td><td class="px-2 py-1.5">{{ r.reference|default:"—" }}</td><td class="px-2 py-1.5">{{ r.revision|default:"—" }}</td><td class="px-2 py-1.5">{{ r.doc_date|date:"d/m/Y"|default:"—" }}</td><td class="px-2 py-1.5">{{ r.source|default:"—" }}</td>
+                <td class="px-2 py-1.5">{% if r.attachment %}<a class="font-semibold text-blue-700 underline" href="{% url 'work_orders:file' wo.id r.attachment.id %}?download=1"><i class="fas fa-paperclip mr-1"></i>{{ r.attachment.filename|truncatechars:40 }}</a>{% else %}<span class="text-slate-400">no file</span>{% endif %}</td>
+                <td class="px-2 py-1.5 text-right">{% if can_docs %}<form method="post" action="{% url 'work_orders:doc_delete' wo.id r.id %}" onsubmit="return confirm('Remove {{ r.document|escapejs }}?')">{% csrf_token %}<button class="text-slate-400 hover:text-red-600" title="Remove"><i class="fas fa-trash"></i></button></form>{% endif %}</td></tr>
+            {% empty %}<tr><td colspan="8" class="px-2 py-3 text-slate-500">No documents yet.</td></tr>{% endfor %}
+            </tbody>
+        </table>
+        {% if can_docs %}
+        <form method="post" action="{% url 'work_orders:doc_add' wo.id %}" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-slate-300 p-3">{% csrf_token %}
+            <input name="document" list="doc-kinds" placeholder="Document (e.g. Approved drawing)" class="inp min-w-[200px] flex-1">
+            <datalist id="doc-kinds"><option value="Customer PO"><option value="Customer confirmation (email)"><option value="Approved drawing"><option value="Customer specification"><option value="MOM"><option value="Datasheet"><option value="Quotation"></datalist>
+            <input name="reference" placeholder="Number / reference" class="inp w-44">
+            <input name="revision" placeholder="Rev." class="inp w-16">
+            <input type="date" name="doc_date" class="inp">
+            <input name="source" placeholder="From (customer / vendor)" class="inp w-40">
+            <input type="file" name="file" class="text-xs">
+            <button class="btn-s bg-blue-600 text-white"><i class="fas fa-plus mr-1"></i>Add document</button>
+        </form>
+        {% endif %}
+        {% if can_confirm %}
+        <form method="post" action="{% url 'work_orders:spec_confirm' wo.id %}" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm" onsubmit="return confirm('Confirm the final specification? After this, changes are made only by revision.')">{% csrf_token %}
             <span class="font-semibold text-amber-900">Confirm specification:</span>
             <input name="customer_by" required placeholder="Confirmed by customer (name - designation)" class="inp min-w-[240px] flex-1">
             <input type="date" name="customer_date" required class="inp">
             <input name="method" placeholder="by email / MOM / signed drawing" class="inp">
+            <label class="text-xs text-amber-900">Confirmation file <input type="file" name="file" class="text-xs"></label>
             <button class="btn-s bg-emerald-600 text-white"><i class="fas fa-check mr-1"></i>Confirm</button>
         </form>
         {% endif %}
