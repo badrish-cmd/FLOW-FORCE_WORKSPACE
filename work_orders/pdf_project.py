@@ -17,7 +17,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as rl_canvas
-from reportlab.platypus import (CondPageBreak, Flowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table,
+from reportlab.platypus import (Flowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table,
                                 TableStyle)
 
 from . import project_defaults as D
@@ -95,17 +95,6 @@ class Box(Flowable):
             c.line(s * .22, s * .5, s * .78, s * .5)
 
 
-class SpecBreak(CondPageBreak):
-    """The specification part starts on a new page unless page 1 already ran over and there is room."""
-    def __init__(self):
-        super().__init__(110 * mm)
-
-    def wrap(self, aw, ah):
-        if self.canv.getPageNumber() == 1:
-            self.height = ah + 1
-        return super().wrap(aw, ah)
-
-
 def _tight(t, extra=()):
     t.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 2),
                            ("TOPPADDING", (0, 0), (-1, -1), 0.6), ("BOTTOMPADDING", (0, 0), (-1, -1), 0.6),
@@ -118,8 +107,8 @@ def tick(text, done=False, w=40 * mm, na=False, style="n"):
 
 
 def section(no, title, note=""):
-    """Numbered heading with a navy rule under it."""
-    txt = f"{no}.&nbsp;&nbsp;{title.upper()}" + (f'&nbsp;&nbsp;<font size="7" color="#6b7280">{note}</font>' if note else "")
+    """Numbered heading with a navy rule under it (notes are not printed - formal layout)."""
+    txt = f"{no}.&nbsp;&nbsp;{title.upper()}"
     t = Table([[P(txt, "h")]], colWidths=[W])
     t.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 1.1, NAVY), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                            ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5)]))
@@ -176,13 +165,13 @@ def _canvas_maker(wo):
             top = h - 7 * mm
             self.saveState()
             if not wo.number:
+                self.saveState()
                 self.setFont("Helvetica-Bold", 80)
                 self.setFillColor(colors.Color(0.85, 0.1, 0.1, alpha=0.06))
                 self.translate(w / 2, h / 2 - 10 * mm)
                 self.rotate(22)
                 self.drawCentredString(0, 0, "DRAFT")
-                self.rotate(-22)
-                self.translate(-w / 2, -(h / 2 - 10 * mm))
+                self.restoreState()
             # logo + company
             if os.path.exists(LOGO):
                 self.drawImage(LOGO, LM, top - 11 * mm, width=46 * mm, height=46 * mm * 258 / 1200, mask="auto")
@@ -194,10 +183,7 @@ def _canvas_maker(wo):
             # title
             self.setFillColor(NAVY)
             self.setFont("Helvetica-Bold", 17)
-            self.drawCentredString(w / 2 + 8 * mm, top - 8 * mm, "WORK ORDER")
-            self.setFont("Helvetica", 7.5)
-            self.setFillColor(MUTED)
-            self.drawCentredString(w / 2 + 8 * mm, top - 12.5 * mm, "Single work order for all departments")
+            self.drawCentredString(w / 2 + 8 * mm, top - 10.5 * mm, "WORK ORDER")
             # document control block
             bw, bh, rows = 84 * mm, 18 * mm, 3
             bx, by = w - RM - bw, top - bh
@@ -287,7 +273,7 @@ def _page1(wo, depts, stages):
     story += [grid(data, [9 * mm, 20 * mm, W - 69 * mm, 20 * mm, 20 * mm]), Spacer(1, 3 * mm)]
 
     # 2. workflow - one stage per row
-    story += section(2, "Project workflow", "people on each stage update it in the workspace")
+    story += section(2, "Project workflow")
     data = [[P("#", "thc"), P("Stage", "th"), P("Description", "th"), P("Responsible", "th"), P("Start", "thc"),
              P("End", "thc"), P("Status", "thc")]]
     for st in stages:
@@ -302,24 +288,37 @@ def _page1(wo, depts, stages):
     story += [grid(data, [9 * mm, 56 * mm, W - 9 * mm - 56 * mm - 62 * mm - 40 * mm - 26 * mm, 62 * mm, 20 * mm, 20 * mm,
                           26 * mm]), Spacer(1, 3 * mm)]
 
-    # 3. departments
-    story += section(3, "Department responsibilities", "each department ticks its own tasks in the workspace")
-    TW = W - 32 * mm - 44 * mm - 36 * mm - 40 * mm - 18 * mm
-    data = [[P("Department", "th"), P("PIC", "th"), P("Team", "th"), P("Tasks", "th"), P("Start", "thc"), P("End", "thc"),
-             P("Status", "thc")]]
+    # 3. departments - tasks and the documents / checks each department hands in, side by side
+    story += section(3, "Department responsibilities")
+    rest = W - 30 * mm - 44 * mm - 18 * mm - 18 * mm - 16 * mm
+    TW, CW = rest * 0.45, rest * 0.55
+    data = [[P("Department", "th"), P("PIC / team", "th"), P("Tasks", "th"), P("Documents & checks (document no.)", "th"),
+             P("Start", "thc"), P("End", "thc"), P("Done", "thc")]]
+
+    def check_cell(x, width):
+        if x.state == WOItem.STATE_DONE:
+            ref = f' <font size="6.5" color="#166534">[{e(x.doc_ref or "done")}]</font>'
+        elif x.state == WOItem.STATE_NA:
+            ref = ' <font size="6.5" color="#6b7280">[N/A]</font>'
+        else:
+            ref = ""
+        return tick(e(x.text) + ref, x.state == WOItem.STATE_DONE, width, x.state == WOItem.STATE_NA)
+
     for dp in depts:
-        tasks = dp.tasks()
-        cells = [tick(e(x.text), x.state == WOItem.STATE_DONE, TW / 2 - 4 * mm, x.state == WOItem.STATE_NA) for x in tasks]
-        g = Table([cells[i:i + 2] + [""] * (2 - len(cells[i:i + 2])) for i in range(0, len(cells), 2)] or [[P("-"), ""]],
-                  colWidths=[TW / 2 - 3 * mm] * 2)
-        _tight(g)
+        tasks = [tick(e(x.text), x.state == WOItem.STATE_DONE, TW - 2 * mm, x.state == WOItem.STATE_NA)
+                 for x in dp.tasks()] or [P("-")]
+        checks = [check_cell(x, CW - 2 * mm) for x in dp.checks()] or [P("-")]
+        who = [P(f"<b>{e(dp.pic_label) or '-'}</b>")]
+        if dp.team_names():
+            who.append(P(e(", ".join(dp.team_names())), "s"))
         done = bool(dp.items.all()) and dp.is_complete
-        data.append([P(f"<b>{e(dept_label(dp.team))}</b>"), P(e(dp.pic_label) or "-"),
-                     P(e(", ".join(dp.team_names())) or "-", "s"), g, P(d(dp.start_date), "c"),
-                     P(d(dp.target_date), "c"), tick("Done", done, 16 * mm)])
+        data.append([P(f"<b>{e(dept_label(dp.team))}</b>"), who, tasks, checks, P(d(dp.start_date), "c"),
+                     P(d(dp.target_date), "c"), Box(done)])
     if len(data) == 1:
         data.append([P("-")] * 7)
-    story += [grid(data, [32 * mm, 44 * mm, 36 * mm, TW, 20 * mm, 20 * mm, 18 * mm]), Spacer(1, 3 * mm)]
+    story += [grid(data, [30 * mm, 44 * mm, TW, CW, 18 * mm, 18 * mm, 16 * mm],
+                   extra=[("VALIGN", (0, 1), (-1, -1), "TOP"), ("ALIGN", (6, 1), (6, -1), "CENTER")]),
+              Spacer(1, 3 * mm)]
 
     # 4. instructions & notes
     if wo.instructions or wo.notes:
@@ -333,80 +332,29 @@ def _page1(wo, depts, stages):
 # ------------------------------------------------------------------ page 2
 
 def _page2(wo, depts):
-    story = [SpecBreak()]
+    """Continues straight after page-1 content (no forced page break, no empty space)."""
+    story = []
     n = 5 if (wo.instructions or wo.notes) else 4
 
     # specification per item
-    pending = wo.spec_status != WorkOrder.SPEC_CONFIRMED
-    story += section(n, "Specification per item",
-                     "customer requirement vs final confirmed" + (" - not confirmed by customer yet" if pending else ""))
     data = [[P("Parameter", "th"), P("Customer requirement (enquiry / PO)", "th"), P("Final specification", "th"),
              P("Changed", "thc"), P("Reason / remarks", "th")]]
     extra = []
     for g in spec_groups(wo):
-        if not g["rows"]:
+        rows = [r for r in g["rows"] if r.requirement or r.final or r.reason]
+        if not rows:
             continue
         extra += [("SPAN", (0, len(data)), (-1, len(data))), ("BACKGROUND", (0, len(data)), (-1, len(data)), LABELBG)]
         data.append([P(e(g["title"]), "grp"), "", "", "", ""])
-        for r in g["rows"]:
+        for r in rows:
             data.append([P(f"<b>{e(r.parameter)}</b>"), P(e(r.requirement) or "-"),
                          P(f"<b>{e(r.final)}</b>" if r.final else "-"), Box(r.changed), P(e(r.reason) or "-", "s")])
-    if len(data) == 1:
-        data.append([P("-"), P("-"), P("-"), P("-", "c"), P("-")])
-    half = (W - 48 * mm - 16 * mm - 60 * mm) / 2
-    story += [grid(data, [48 * mm, half, half, 16 * mm, 60 * mm], extra=extra + [("ALIGN", (3, 1), (3, -1), "CENTER")]),
-              Spacer(1, 3 * mm)]
-    n += 1
-
-    # customer confirmation & documents
-    docs = list(wo.ref_docs.select_related("attachment"))
-    if not pending:
-        who = " · ".join(x for x in [e(wo.spec_customer_by), d(wo.spec_customer_date), e(wo.spec_customer_method)]
-                         if x and x != "-")
-        status_line = (f'Confirmed by customer: <b>{who or "-"}</b> &nbsp;&nbsp;|&nbsp;&nbsp; Recorded by: '
-                       f'<b>{e(person(wo.spec_confirmed_by))}</b>')
-    else:
-        status_line = "Customer confirmation: <b>not received yet</b> (work can go ahead; a later change is made as a revision)"
-    block = section(n, "Customer confirmation & documents") + [P(status_line), Spacer(1, 1.5 * mm)]
-    if docs:
-        dd = [[P("#", "thc"), P("Document", "th"), P("Number / reference", "th"), P("Rev.", "thc"), P("Date", "thc"),
-               P("From", "th"), P("File", "th")]]
-        dd += [[P(str(i), "c"), P(e(r.document)), P(e(r.reference) or "-", "b"), P(e(r.revision) or "-", "c"),
-                P(d(r.doc_date), "c"), P(e(r.source) or "-"),
-                P(e(r.attachment.filename) if r.attachment_id and r.attachment else "-", "s")]
-               for i, r in enumerate(docs, 1)]
-        block.append(grid(dd, [9 * mm, 66 * mm, 62 * mm, 16 * mm, 22 * mm, 42 * mm, W - 217 * mm]))
-    story += [KeepTogether(block), Spacer(1, 3 * mm)]
-    n += 1
-
-    # quality & documents checklist
-    story += section(n, "Quality & documents checklist", "document number in brackets · ticked in the workspace")
-    IW = W - 34 * mm - 50 * mm
-    cw = IW / 3
-
-    def item(x):
-        if x.state == WOItem.STATE_DONE:
-            ref = f'<font color="#166534">[{e(x.doc_ref or "done")}]</font>'
-        elif x.state == WOItem.STATE_NA:
-            ref = '<font color="#6b7280">[N/A]</font>'
-        else:
-            ref = '<font color="#6b7280">[pending]</font>'
-        return _tight(Table([[Box(x.state == WOItem.STATE_DONE, x.state == WOItem.STATE_NA),
-                              P(f'{e(x.text)} <font size="6.3">{ref}</font>')]], colWidths=[4.6 * mm, cw - 6 * mm]))
-    data = [[P("Department", "th"), P("PIC", "th"), P("Checklist", "th")]]
-    for dp in depts:
-        checks = dp.checks()
-        if not checks:
-            continue
-        cells = [item(x) for x in checks]
-        g = Table([cells[i:i + 3] + [""] * (3 - len(cells[i:i + 3])) for i in range(0, len(cells), 3)],
-                  colWidths=[cw - 2 * mm] * 3)
-        _tight(g, [("VALIGN", (0, 0), (-1, -1), "TOP")])
-        data.append([P(f"<b>{e(dept_label(dp.team))}</b>"), P(e(dp.pic_label) or "-"), g])
-    if len(data) == 1:
-        data.append([P("-"), P("-"), P("-")])
-    story += [grid(data, [34 * mm, 50 * mm, IW]), Spacer(1, 3 * mm)]
-    n += 1
+    if len(data) > 1:              # only printed when something is filled in
+        half = (W - 48 * mm - 16 * mm - 60 * mm) / 2
+        story += section(n, "Specification per item")
+        story += [grid(data, [48 * mm, half, half, 16 * mm, 60 * mm], extra=extra + [("ALIGN", (3, 1), (3, -1), "CENTER")]),
+                  Spacer(1, 3 * mm)]
+        n += 1
 
     # approval block - names only
     created = d(timezone.localtime(wo.created_at).date() if wo.created_at else None)

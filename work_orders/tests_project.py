@@ -188,7 +188,11 @@ class SingleWorkOrderTests(WOBase):
         page = reader.pages[0]
         self.assertGreater(float(page.mediabox.width), float(page.mediabox.height))
         text = "".join(p.extract_text() for p in reader.pages)
-        self.assertIn("SPECIFICATION PER ITEM", text)
+        self.assertNotIn("SPECIFICATION PER ITEM", text)             # nothing filled in yet -> not printed
+        self.assertNotIn("Single work order for all departments", text)
+        self.assertNotIn("CUSTOMER CONFIRMATION", text)
+        self.assertNotIn("ticked in the workspace", text)
+        self.assertIn("Documents & checks", text)                    # checklist sits in the department table
         self.assertIn("FF-QF-WO-01", text)
         self.assertIn("of " + str(len(reader.pages)), text)
         self.assertIn("Not approved yet", text)                      # draft: no approver name shown
@@ -350,8 +354,8 @@ class SingleWorkOrderTests(WOBase):
         import io
         from .pdf_project import render_project_pdf
         text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(render_project_pdf(wo))).pages)
-        self.assertIn("Pak Bambang - Engineering Manager", text)
-        self.assertIn("Spec Editor", text)
+        self.assertIn("SPECIFICATION PER ITEM", text)
+        self.assertIn("SS400", text)
 
     # ---------------------------------------------------------------- revision, delete, cancel
     def test_revision_keeps_ticks_and_goes_to_gm(self):
@@ -595,7 +599,7 @@ class DocumentsAndStandardStagesTests(WOBase):
         from pypdf import PdfReader
         from .pdf_project import render_project_pdf
         text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(render_project_pdf(wo))).pages)
-        self.assertIn("CUSTOMER CONFIRMATION & DOCUMENTS", text)
+        self.assertNotIn("CUSTOMER CONFIRMATION", text)              # not printed any more (kept in the workspace)
 
     def test_add_missing_standard_stages_keeps_existing(self):
         wo = self.create()
