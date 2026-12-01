@@ -292,7 +292,7 @@ def _page1(wo, depts, stages):
     story += section(3, "Department responsibilities")
     rest = W - 30 * mm - 44 * mm - 18 * mm - 18 * mm - 16 * mm
     TW, CW = rest * 0.45, rest * 0.55
-    data = [[P("Department", "th"), P("PIC / team", "th"), P("Tasks", "th"), P("Documents & checks (document no.)", "th"),
+    data = [[P("Department", "th"), P("Team", "th"), P("Tasks", "th"), P("Documents & checks (document no.)", "th"),
              P("Start", "thc"), P("End", "thc"), P("Done", "thc")]]
 
     def check_cell(x, width):
@@ -308,9 +308,8 @@ def _page1(wo, depts, stages):
         tasks = [tick(e(x.text), x.state == WOItem.STATE_DONE, TW - 2 * mm, x.state == WOItem.STATE_NA)
                  for x in dp.tasks()] or [P("-")]
         checks = [check_cell(x, CW - 2 * mm) for x in dp.checks()] or [P("-")]
-        who = [P(f"<b>{e(dp.pic_label) or '-'}</b>")]
-        if dp.team_names():
-            who.append(P(e(", ".join(dp.team_names())), "s"))
+        names = ([dp.pic_label] if dp.has_pic else []) + dp.team_names()
+        who = [P(f"<b>{e(n)}</b>") for n in names] or [P("-")]
         done = bool(dp.items.all()) and dp.is_complete
         data.append([P(f"<b>{e(dept_label(dp.team))}</b>"), who, tasks, checks, P(d(dp.start_date), "c"),
                      P(d(dp.target_date), "c"), Box(done)])
