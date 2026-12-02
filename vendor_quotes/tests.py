@@ -2136,3 +2136,15 @@ class FFECompanyTests(TestCase):
         self.assertContains(r, "Connect Zoho (FFI)")
         self.client.get(reverse("vendor_quotes:zoho_connect") + "?company=FFE")
         self.assertEqual(self.client.session["zoho_oauth_company"], "FFE")
+
+
+class ZohoSafeTextTests(TestCase):
+    def test_angle_brackets_replaced_for_zoho(self):
+        from vendor_quotes.services.zoho import build_line_items, zoho_safe
+        self.assertEqual(zoho_safe("MIE: >= 1 mJ, MIT: >=200 °C"), "MIE: ≥ 1 mJ, MIT: ≥200 °C")
+        self.assertEqual(zoho_safe("dP <0.5 bar"), "dP less than 0.5 bar")
+        self.assertEqual(zoho_safe("no brackets"), "no brackets")
+        items = build_line_items([{"description": "GatEx PRO DN 100", "part": "", "qty": 1, "rate": 10}],
+                                 {"1": {"spec": "Max. pressure: <= 0.5 bar"}})
+        self.assertNotIn("<", items[0]["description"])
+        self.assertNotIn(">", items[0]["description"])

@@ -225,6 +225,27 @@ class EstimateResult(tuple):
         self.stick_warnings = stick_warnings or []
 
 
+_ANGLE = [("<=", "\u2264"), (">=", "\u2265"), ("=<", "\u2264"), ("=>", "\u2265"), ("<>", "\u2260"),
+          ("<", "less than "), (">", "more than ")]
+
+
+def zoho_safe(text):
+    """Zoho Books refuses '<' and '>' anywhere in a quotation ("The characters < and > are not
+    supported"). Vendor specs often have them (e.g. 'MIE: >= 1 mJ'), so write them as \u2265 / \u2264 / words."""
+    if not text:
+        return text
+    text = str(text)
+    if "<" not in text and ">" not in text:
+        return text
+    import re
+    for a, b in _ANGLE:
+        if a in ("<", ">"):
+            text = re.sub(re.escape(a) + r"\s*", b, text)
+        else:
+            text = text.replace(a, b)
+    return text
+
+
 def build_line_description(*, description="", part="", spec="", commodity_code="", edited_description=None):
     """
     Build the standard Zoho line item description text.
@@ -345,7 +366,7 @@ def quotation_line(idx, ln, line_details):
         description=ln.get("description", ""), part=ln.get("part", ""), spec=spec, commodity_code=cc,
         edited_description=ld.get("quote_description") or ld.get("description"),
     )
-    return {"description": text, "commodity_code": cc, "spec": spec}
+    return {"description": zoho_safe(text), "commodity_code": cc, "spec": spec}
 
 
 def build_line_items(lines, line_details):
@@ -358,7 +379,7 @@ def build_line_items(lines, line_details):
             "rate": ln["rate"],
         }
         if ln.get("unit"):
-            item["unit"] = ln["unit"][:20]
+            item["unit"] = zoho_safe(ln["unit"])[:20]
         items.append(item)
     return items
 
@@ -394,7 +415,7 @@ def update_draft_estimate(estimate_id, *, lines, line_details=None, quote_subjec
     items = build_line_items(lines, line_details)
     payload = {"customer_id": est.get("customer_id"), "line_items": items}
     if quote_subject and str(quote_subject).strip():
-        payload["subject_content"] = str(quote_subject).strip()[:255]
+        payload["subject_content"] = zoho_safe(str(quote_subject).strip())[:255]
     api("PUT", f"estimates/{estimate_id}", None, payload)
     check = api("GET", f"estimates/{estimate_id}").get("estimate") or {}
     return compare_line_items(items, check)
@@ -500,14 +521,14 @@ def create_draft_estimate(
 
     payload = {
         "customer_id": customer_id,
-        "reference_number": reference[:50],
+        "reference_number": zoho_safe(reference)[:50],
         "date": quote_date.isoformat(),
         "expiry_date": expiry.isoformat(),
         "line_items": line_items,
     }
 
     if quote_subject and str(quote_subject).strip():
-        payload["subject_content"] = str(quote_subject).strip()[:255]
+        payload["subject_content"] = zoho_safe(str(quote_subject).strip())[:255]
 
     sp_id = str(salesperson_id or "").strip()
     sp_name = str(salesperson_name or "").strip()
@@ -518,7 +539,7 @@ def create_draft_estimate(
 
     cust_notes = str(customer_notes or notes or "").strip()
     if cust_notes:
-        payload["notes"] = cust_notes[:2000]
+        payload["notes"] = zoho_safe(cust_notes)[:2000]
 
     # Build terms
     term_lines = []
@@ -532,7 +553,7 @@ def create_draft_estimate(
         term_lines.append(str(extra_terms).strip())
 
     if term_lines:
-        payload["terms"] = "\n".join(term_lines)[:5000]
+        payload["terms"] = zoho_safe("\n".join(term_lines))[:5000]
 
     # Primary contact person
     try:
