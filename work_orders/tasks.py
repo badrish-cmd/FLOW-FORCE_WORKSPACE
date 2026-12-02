@@ -37,29 +37,30 @@ def issue_work_order(wo_id):
         except Exception as e:
             logger.warning("attachment %s: %s", a.file.name, e)
     title = f"Work Order {wo.number}"
-    message = (f"{wo.approved_by.full_name if wo.approved_by else 'GM'} approved this work order for you "
-               f"({wo.pid_label}, {wo.type_label + ' - all departments' if wo.is_project else wo.team.name}). "
-               f"The work order PDF and the files are attached."
-               + (" Tick your tasks in the workspace as you finish them." if wo.is_project else ""))
+    # the same mail for everyone on the work order (and the copy list): PDF + files attached
+    message = f"Work order {wo.number} ({wo.pid_label}) was approved and issued. The work order PDF and the files are attached."
     assignees = list(wo.assignees.filter(is_active=True))
-    stage_lines, relay_lines = {}, {}
+    relay, person_emails = {}, {}
     if wo.is_project:
-        from .project_services import stage_mail_on_issue
-        stage_lines, relay_lines = stage_mail_on_issue(wo)
-        # an employee responsible for people without email gets the work order even if he isn't on it himself
-        extra = [u for u in User.objects.filter(pk__in=relay_lines.keys(), is_active=True) if u not in assignees]
-        assignees += extra
+        from .project_services import issue_recipients_extra
+        relay, person_emails = issue_recipients_extra(wo)
+        # an employee who informs people without email gets the work order even if he isn't on it himself
+        assignees += [u for u in User.objects.filter(pk__in=relay.keys(), is_active=True) if u not in assignees]
     services.notify(assignees, f"New work order: {wo.number}", message, wo)
     subject = (f"[Flow-Force] Work Order {wo.number} - Internal - {wo.reference}" if wo.is_internal
                else f"[Flow-Force] Work Order {wo.number} - PID {wo.pid} - {wo.customer_name}")[:255]
-    recipients = [(u.email, u.full_name or u.email, message, stage_lines.get(u.id, []), relay_lines.get(u.id, []))
-                  for u in assignees if u.email]
-    sent_to = {r[0].lower() for r in recipients}
-    for email in getattr(settings, "WORK_ORDER_COPY_EMAILS", []):
-        if email.lower() not in sent_to:      # a copy of every work order (records)
-            recipients.append((email, "", f"For your records: work order {wo.number} ({wo.pid_label}) was approved "
-                                          f"and issued. The work order PDF and the files are attached.", [], []))
+    recipients, sent_to = [], set()
+
+    def add(email, name, relay_names=()):
+        if email and email.lower() not in sent_to:
             sent_to.add(email.lower())
+            recipients.append((email, name, message, [], list(relay_names)))
+    for u in assignees:
+        add(u.email, u.full_name or u.email, relay.get(u.id, []))
+    for email, name in person_emails.items():
+        add(email, name)
+    for email in getattr(settings, "WORK_ORDER_COPY_EMAILS", []):
+        add(email, "")
     for email, name, msg_text, own, relay in recipients:
         html = render_to_string("work_orders/email.html", {"name": name, "title": title,
                                                            "message": msg_text, "wo": wo, "url": url,

@@ -455,8 +455,8 @@ class StagePeopleAndDragTests(WOBase):
         with self.captureOnCommitCallbacks(execute=True):
             self.issue(wo)
         body = EmailLog.objects.filter(recipient_email="rudi@example.com", subject__contains=wo.number).first().body
-        self.assertIn("Your stages on this work order", body)
-        self.assertIn("Design &amp; Detailed Drawings", body)
+        self.assertIn("was approved and issued", body)
+        self.assertNotIn("Your stages", body)
         design.refresh_from_db()
         # Andi is ENG PIC but not on this stage -> can't move it; Rudi can
         with self.assertRaises(services.WorkOrderError):
@@ -565,7 +565,7 @@ class StagePeopleAndDragTests(WOBase):
         with self.captureOnCommitCallbacks(execute=True):
             self.issue(wo)
         self.assertTrue(EmailLog.objects.filter(recipient_email="sales@flowforceengineering.com",
-                                                subject__contains="Your stages").exists())
+                                                subject__contains=wo.number).exists())   # same mail + PDF
 
 
 class DocumentsAndStandardStagesTests(WOBase):
@@ -761,9 +761,9 @@ class IssueMailRecipientsTests(WOBase):
         to = {m.to[0]: m for m in mail.outbox}
         self.assertIn("warehouse@flow-force.com", to)            # not on the WO himself, still gets it
         body = to["warehouse@flow-force.com"].alternatives[0][0]
-        self.assertIn("You are responsible for informing these team members", body)
-        self.assertIn("Heri Setiwan: Stage", body)
-        self.assertIn("David: Stage", body)
+        self.assertIn("Please inform <b>David, Heri Setiwan</b> about this work order", body)
+        self.assertNotIn("Stage", body)                          # no stage lists in the mail
+        self.assertTrue(any(a[0].endswith(".pdf") for a in to["warehouse@flow-force.com"].attachments))
         self.assertIn("esthie.engela@flow-force.com", to)
-        self.assertIn("For your records", to["esthie.engela@flow-force.com"].alternatives[0][0])
+        self.assertIn("was approved and issued", to["esthie.engela@flow-force.com"].alternatives[0][0])
         self.assertTrue(any(a[0].endswith(".pdf") for a in to["esthie.engela@flow-force.com"].attachments))

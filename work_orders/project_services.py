@@ -958,27 +958,24 @@ def _stage_line(st):
     return f"Stage {st.number} - {st.name}{dates}"
 
 
-def stage_mail_on_issue(wo):
-    """When the work order is issued, per workspace user:
-      lines[user_id]  - his own stages (shown in his work order mail)
-      relay[user_id]  - people without email he is responsible for, with their stages (he informs them)
-    Extra names with their own email get a short mail with their stages."""
-    lines, relay, per_email = {}, {}, {}
-    stages = stage_dates(list(wo.wo_stages.prefetch_related("people", "other_people__responsible")))
-    for st in stages:
-        line = _stage_line(st)
-        for u in st.people.all():
-            lines.setdefault(u.id, []).append(line)
-        for p in st.other_people.all():
-            if p.email:
-                per_email.setdefault(p.email.lower(), []).append(line)
-            elif p.responsible_id:
-                relay.setdefault(p.responsible_id, {}).setdefault(p.name, []).append(line)
-    for email, ls in per_email.items():
-        _mail([email], f"Your stages on {wo.display_number} - {wo.pid_label}", "Your stages on this work order",
-              "You are on these stages of the work order:", wo, lines=ls)
-    relay_lines = {uid: [f"{name}: " + "; ".join(ls) for name, ls in people.items()] for uid, people in relay.items()}
-    return lines, relay_lines
+def issue_recipients_extra(wo):
+    """For the issue mail of a single work order:
+      relay[user_id] - names of the people without email that this employee must inform (e.g. AWAN)
+      emails         - extra names with their own email (e.g. Lia) - they get the same work order mail"""
+    relay, emails = {}, {}
+    people = set()
+    for st in wo.wo_stages.prefetch_related("other_people__responsible"):
+        people.update(st.other_people.all())
+    for d in wo.departments.prefetch_related("other_members__responsible").select_related("pic_person__responsible"):
+        people.update(d.other_members.all())
+        if d.pic_person:
+            people.add(d.pic_person)
+    for p in sorted(people, key=lambda x: x.name.upper()):
+        if p.email:
+            emails[p.email.lower()] = p.name
+        elif p.responsible_id:
+            relay.setdefault(p.responsible_id, []).append(p.name)
+    return relay, emails
 
 
 # ================================================================== standard stages
