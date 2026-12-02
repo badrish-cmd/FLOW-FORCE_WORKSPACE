@@ -189,8 +189,18 @@
                         </a>
                         <a href="#task-tracker" class="help-nav-pill">
                             <i class="fas fa-tasks text-info"></i>
-                            <span class="lang-en">Task Tracker</span>
-                            <span class="lang-id">Pelacak Tugas</span>
+                            <span class="lang-en">Task Tracker & Sales Log</span>
+                            <span class="lang-id">Pelacak Tugas & Log Sales</span>
+                        </a>
+                        <a href="#work-orders" class="help-nav-pill">
+                            <i class="fas fa-clipboard-list text-primary"></i>
+                            <span class="lang-en">Work Orders</span>
+                            <span class="lang-id">Work Order</span>
+                        </a>
+                        <a href="#sales-followup" class="help-nav-pill">
+                            <i class="fas fa-handshake text-success"></i>
+                            <span class="lang-en">Sales Follow-up</span>
+                            <span class="lang-id">Sales Follow-up</span>
                         </a>
                         <a href="#drawing-library" class="help-nav-pill">
                             <i class="fas fa-drafting-compass text-danger"></i>
@@ -414,6 +424,11 @@
                                 <li class="mb-2"><i class="fas fa-flag text-danger me-2"></i><strong>Flagging Issues:</strong> If an obstacle arises, click "Flag Issue" on the task to notify managers and document the issue in the activity log.</li>
                                 <li class="mb-0"><i class="fas fa-comments text-info me-2"></i><strong>Comments & History:</strong> View timestamps, status changes, and teammate comments in the Task Details panel.</li>
                             </ul>
+                        
+                            <h6 class="fw-bold mt-4 mb-2"><i class="fas fa-history text-success me-1"></i>Daily Sales Follow-up Log (sales tracker tables)</h6>
+                            <p class="text-muted mb-2">In your sales tracker table each row is one customer activity. <strong>Customer Name</strong> and <strong>Follow-up Date</strong> are required.</p>
+<ol class="mb-3" style="list-style:decimal;padding-left:1.4rem"><li class="mb-1">Click the green <strong>clock icon</strong> in the row (Log Follow-up / View History). The panel shows the full follow-up history.</li><li class="mb-1">Under <strong>Record New Log</strong> write <em>What did you discuss today?</em></li><li class="mb-1">Choose the <strong>Next Action</strong>: Continuing (In Progress), Closed (Completed), Pending or Ready for Review.</li><li class="mb-1">Pick the <strong>Next Follow-up</strong> date (not needed when Closed) and click <strong>Save Log</strong>. FOLLOW_UP_DATE moves to the new date.</li><li class="mb-1">Update the <strong>STATUS</strong> column when the sales stage changes (New Enquiry → Follow-up → Quotation Preparation → Waiting Customer Reply → Negotiation → Order Received / Lost / Closed).</li></ol>
+                            <p class="small text-muted mb-0"><i class="fas fa-envelope me-1"></i>On the morning of the follow-up date you get one alert email with all rows due today and the last discussion of each. Rows not followed up for 6 days or more are escalated to management.</p>
                         </div>
                         <div class="lang-block-id">
                             <p class="text-muted">Setiap baris dalam tabel operasional mewakili tugas yang dapat dilacak dengan tenggat waktu, penanggung jawab, dan tahapan kemajuan.</p>
@@ -436,18 +451,70 @@
                                 <li class="mb-2"><i class="fas fa-flag text-danger me-2"></i><strong>Tandai Kendala (Flag Issue):</strong> Jika menemui hambatan, klik tombol "Flag Issue" untuk memberi tahu atasan dan mencatatnya ke log aktivitas.</li>
                                 <li class="mb-0"><i class="fas fa-comments text-info me-2"></i><strong>Komentar & Riwayat:</strong> Lihat catatan waktu, riwayat perubahan status, dan komentar rekan kerja di panel Rincian Tugas.</li>
                             </ul>
+                        
+                            <h6 class="fw-bold mt-4 mb-2"><i class="fas fa-history text-success me-1"></i>Log Follow-up Harian Sales (tabel pelacak sales)</h6>
+                            <p class="text-muted mb-2">Pada tabel pelacak sales Anda setiap baris adalah satu aktivitas pelanggan. <strong>Customer Name</strong> dan <strong>Follow-up Date</strong> wajib diisi.</p>
+<ol class="mb-3" style="list-style:decimal;padding-left:1.4rem"><li class="mb-1">Klik <strong>ikon jam hijau</strong> pada baris (Log Follow-up / Lihat Riwayat). Panel menampilkan seluruh riwayat follow-up.</li><li class="mb-1">Di bagian <strong>Record New Log</strong> tulis apa yang dibahas hari ini.</li><li class="mb-1">Pilih <strong>Next Action</strong>: Continuing (In Progress), Closed (Completed), Pending atau Ready for Review.</li><li class="mb-1">Pilih tanggal <strong>Next Follow-up</strong> (tidak perlu jika Closed) lalu klik <strong>Save Log</strong>. Kolom FOLLOW_UP_DATE otomatis pindah ke tanggal baru.</li><li class="mb-1">Perbarui kolom <strong>STATUS</strong> saat tahap penjualan berubah (New Enquiry → Follow-up → Quotation Preparation → Waiting Customer Reply → Negotiation → Order Received / Lost / Closed).</li></ol>
+                            <p class="small text-muted mb-0"><i class="fas fa-envelope me-1"></i>Pada pagi hari tanggal follow-up Anda menerima satu email pengingat berisi semua baris yang jatuh tempo hari itu beserta diskusi terakhirnya. Baris yang tidak di-follow-up 6 hari atau lebih akan dieskalasi ke manajemen.</p>
                         </div>
                     </div>
                 </div>
             </section>
 
-            <!-- Section 5: Drawing Library -->
+
+            <section id="work-orders" class="help-section mb-4">
+                <div class="help-card">
+                    <div class="help-card-header">
+                        <i class="fas fa-clipboard-list text-primary"></i>
+                        <span class="lang-en">5. Work Orders</span>
+                        <span class="lang-id">5. Work Order</span>
+                    </div>
+                    <div class="card-body p-4">
+                        <div class="lang-block-en">
+                            <p class="text-muted">One work order per PID covers all departments. Flow: <strong>Draft → GM approval → Issued → teams tick their work → Completed → GM closes</strong>.</p>
+                            <h6 class="fw-bold mt-3 mb-2">When a work order is issued</h6>
+                            <p class="mb-3">Everyone on it receives an email from <strong>Flow-Force Workspace (noreply@flowforceworkspace.cloud)</strong> with the <strong>work order PDF attached</strong>. People without email are informed by the person responsible for them (e.g. Awan for the workshop team). Check the Spam folder if you cannot find it.</p>
+                            <h6 class="fw-bold mt-3 mb-2">Update your work</h6><ol class="mb-3" style="list-style:decimal;padding-left:1.4rem"><li class="mb-1">Go to <strong>Work Orders → My tasks</strong>. You see only your stages and tasks, with start and end dates.</li><li class="mb-1">Open the work order. Read the scope, delivery address and the specification (page 2).</li><li class="mb-1"><strong>Project workflow (stages):</strong> click <strong>Start</strong> when you begin (Not started → In progress) and <strong>Done</strong> when the stage is finished.</li><li class="mb-1"><strong>Department tasks:</strong> click <strong>Done</strong> when a task is finished.</li><li class="mb-1"><strong>Checklist points:</strong> click <strong>Tick</strong> and enter the document number (DO, Surat Jalan, report no.); attach the file when asked.</li><li class="mb-1">Not applicable? Click <strong>N/A</strong> and give the reason.</li><li class="mb-1">Add updates and photos under <strong>Progress notes & photos</strong>.</li></ol><div class="table-responsive mb-3"><table class="table table-sm table-bordered small mb-0" style="border-collapse:collapse;width:100%"><thead class="table-light"><tr><th style="border:1px solid #e2e8f0;padding:6px 10px;background:#f8fafc;text-align:left">Who</th><th style="border:1px solid #e2e8f0;padding:6px 10px;background:#f8fafc;text-align:left">Can do</th></tr></thead><tbody><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Viewer</td><td style="border:1px solid #e2e8f0;padding:6px 10px">See the work order</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Worker</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Start / Done stages, tick tasks and checklist points</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Spec editor</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Also edit the specification (page 2)</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Creator</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Create, edit and send work orders for approval</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">GM</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Approve, issue and close</td></tr></tbody></table></div>
+                            <ul class="list-unstyled mb-0"><li class="mb-2"><i class="fas fa-envelope text-primary me-2"></i><strong>Emails:</strong> Ticks and completed stages are reported to the GM and operations. Overdue items send an alert every morning.</li><li class="mb-2"><i class="fas fa-undo text-warning me-2"></i><strong>Mistake?</strong> Only an admin can undo a tick. Changes after approval are made as a revision (R1, R2) and approved again by the GM.</li><li class="mb-2"><i class="fas fa-file-pdf text-danger me-2"></i><strong>PDF (live ticks):</strong> Download the current PDF with all ticks at any time.</li></ul>
+                        </div>
+                        <div class="lang-block-id">
+                            <p class="text-muted">Satu work order per PID untuk semua departemen. Alur: <strong>Draft → Persetujuan GM → Diterbitkan → tim mencentang pekerjaannya → Selesai → GM menutup</strong>.</p>
+                            <h6 class="fw-bold mt-3 mb-2">Saat work order diterbitkan</h6>
+                            <p class="mb-3">Semua orang di work order menerima email dari <strong>Flow-Force Workspace (noreply@flowforceworkspace.cloud)</strong> dengan <strong>lampiran PDF work order</strong>. Orang tanpa email diberi tahu oleh penanggung jawabnya (mis. Awan untuk tim workshop). Periksa folder Spam jika email tidak ditemukan.</p>
+                            <h6 class="fw-bold mt-3 mb-2">Perbarui pekerjaan Anda</h6><ol class="mb-3" style="list-style:decimal;padding-left:1.4rem"><li class="mb-1">Buka <strong>Work Orders → My tasks</strong>. Hanya tahap dan tugas Anda yang tampil, beserta tanggal mulai dan selesai.</li><li class="mb-1">Buka work order. Baca lingkup pekerjaan, alamat pengiriman dan spesifikasi (halaman 2).</li><li class="mb-1"><strong>Project workflow (tahap):</strong> klik <strong>Start</strong> saat mulai (Not started → In progress) dan <strong>Done</strong> saat tahap selesai.</li><li class="mb-1"><strong>Tugas departemen:</strong> klik <strong>Done</strong> saat tugas selesai.</li><li class="mb-1"><strong>Poin checklist:</strong> klik <strong>Tick</strong> dan isi nomor dokumen (DO, Surat Jalan, no. laporan); lampirkan file jika diminta.</li><li class="mb-1">Tidak berlaku? Klik <strong>N/A</strong> dan tulis alasannya.</li><li class="mb-1">Tambahkan update dan foto di <strong>Progress notes & photos</strong>.</li></ol><div class="table-responsive mb-3"><table class="table table-sm table-bordered small mb-0" style="border-collapse:collapse;width:100%"><thead class="table-light"><tr><th style="border:1px solid #e2e8f0;padding:6px 10px;background:#f8fafc;text-align:left">Peran</th><th style="border:1px solid #e2e8f0;padding:6px 10px;background:#f8fafc;text-align:left">Dapat</th></tr></thead><tbody><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Viewer</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Melihat work order</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Worker</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Start / Done tahap, mencentang tugas dan poin checklist</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Spec editor</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Juga mengubah spesifikasi (halaman 2)</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Creator</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Membuat, mengubah dan mengirim work order untuk persetujuan</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">GM</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Menyetujui, menerbitkan dan menutup</td></tr></tbody></table></div>
+                            <ul class="list-unstyled mb-0"><li class="mb-2"><i class="fas fa-envelope text-primary me-2"></i><strong>Email:</strong> Centang dan tahap selesai dilaporkan ke GM dan operations. Item terlambat mengirim pengingat setiap pagi.</li><li class="mb-2"><i class="fas fa-undo text-warning me-2"></i><strong>Salah centang?</strong> Hanya admin yang dapat membatalkan centang. Perubahan setelah disetujui dibuat sebagai revisi (R1, R2) dan disetujui ulang oleh GM.</li><li class="mb-2"><i class="fas fa-file-pdf text-danger me-2"></i><strong>PDF (live ticks):</strong> Unduh PDF terbaru dengan semua centang kapan saja.</li></ul>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="sales-followup" class="help-section mb-4">
+                <div class="help-card">
+                    <div class="help-card-header">
+                        <i class="fas fa-handshake text-success"></i>
+                        <span class="lang-en">6. Sales Follow-up (CRM enquiries)</span>
+                        <span class="lang-id">6. Sales Follow-up (enquiry CRM)</span>
+                    </div>
+                    <div class="card-body p-4">
+                        <div class="lang-block-en">
+                            <p class="text-muted">Sales Follow-up lists <strong>every enquiry from Zoho CRM (FFI, from 2026)</strong>, read automatically every morning, with whether a quotation has been made.</p><div class="table-responsive mb-3"><table class="table table-sm table-bordered small mb-0" style="border-collapse:collapse;width:100%"><thead class="table-light"><tr><th style="border:1px solid #e2e8f0;padding:6px 10px;background:#f8fafc;text-align:left">Situation</th><th style="border:1px solid #e2e8f0;padding:6px 10px;background:#f8fafc;text-align:left">Follow up with</th></tr></thead><tbody><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Quote made</td><td style="border:1px solid #e2e8f0;padding:6px 10px">The deal owner (e.g. Eva Krisda, Esthie Engela, Umapathi)</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Quote not made yet</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Uma sir and Priyanka</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Deal owner is Marketing</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Adhika, Linda and Uma sir</td></tr></tbody></table></div><ol class="mb-3" style="list-style:decimal;padding-left:1.4rem"><li class="mb-1">Open <strong>Sales Follow-up</strong>. Use the cards (Open, Due today / overdue, Quote not made, No follow-up yet, Won, Lost) and the filters: quote, deal owner, CRM stage, next follow-up.</li><li class="mb-1">Sort by clicking a column header; search by enquiry no., customer, deal name or quote no.</li><li class="mb-1">Open an enquiry, record who you <strong>spoke to</strong>, the <strong>outcome</strong>, a <strong>note</strong> and the <strong>next follow-up</strong> date, then <strong>Save</strong>.</li></ol>
+                            <p class="small text-muted mb-0">A quote counts as made when it is in Vendor Quotes or a Zoho Books quotation has the enquiry no. in its Reference. Deals closed in CRM move to Won / Lost automatically. Managers see the Monitoring page.</p>
+                        </div>
+                        <div class="lang-block-id">
+                            <p class="text-muted">Sales Follow-up menampilkan <strong>semua enquiry dari Zoho CRM (FFI, sejak 2026)</strong>, dibaca otomatis setiap pagi, beserta status apakah quotation sudah dibuat.</p><div class="table-responsive mb-3"><table class="table table-sm table-bordered small mb-0" style="border-collapse:collapse;width:100%"><thead class="table-light"><tr><th style="border:1px solid #e2e8f0;padding:6px 10px;background:#f8fafc;text-align:left">Kondisi</th><th style="border:1px solid #e2e8f0;padding:6px 10px;background:#f8fafc;text-align:left">Follow-up ke</th></tr></thead><tbody><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Quotation sudah dibuat</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Deal owner (mis. Eva Krisda, Esthie Engela, Umapathi)</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Quotation belum dibuat</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Uma sir dan Priyanka</td></tr><tr><td style="border:1px solid #e2e8f0;padding:6px 10px">Deal owner Marketing</td><td style="border:1px solid #e2e8f0;padding:6px 10px">Adhika, Linda dan Uma sir</td></tr></tbody></table></div><ol class="mb-3" style="list-style:decimal;padding-left:1.4rem"><li class="mb-1">Buka <strong>Sales Follow-up</strong>. Gunakan kartu (Open, Due today / overdue, Quote not made, No follow-up yet, Won, Lost) dan filter: quote, deal owner, CRM stage, next follow-up.</li><li class="mb-1">Urutkan dengan klik judul kolom; cari berdasarkan no. enquiry, pelanggan, nama deal atau no. quotation.</li><li class="mb-1">Buka enquiry, catat dengan siapa Anda <strong>berbicara</strong>, <strong>hasil</strong>, <strong>catatan</strong> dan tanggal <strong>follow-up berikutnya</strong>, lalu <strong>Simpan</strong>.</li></ol>
+                            <p class="small text-muted mb-0">Quotation dianggap sudah dibuat jika ada di Vendor Quotes atau quotation Zoho Books memiliki no. enquiry di kolom Reference. Deal yang ditutup di CRM otomatis menjadi Won / Lost. Manajer dapat melihat halaman Monitoring.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section 7: Drawing Library -->
             <section id="drawing-library" class="help-section mb-4">
                 <div class="help-card">
                     <div class="help-card-header">
                         <i class="fas fa-drafting-compass text-danger"></i>
-                        <span class="lang-en">5. Engineering Drawing Library</span>
-                        <span class="lang-id">5. Perpustakaan Gambar Teknik</span>
+                        <span class="lang-en">7. Engineering Drawing Library</span>
+                        <span class="lang-id">7. Perpustakaan Gambar Teknik</span>
                     </div>
                     <div class="card-body p-4">
                         <div class="lang-block-en">
@@ -456,6 +523,7 @@
                                 <li><strong>In-Browser PDF Viewer:</strong> Open and review technical drawings directly inside your browser without needing to download external files.</li>
                                 <li><strong>Access Control:</strong> Drawings are strictly access-controlled. Employees only see drawings authorized for their department or individual account.</li>
                                 <li><strong>Search by Code or Tag:</strong> Quickly locate blueprints using drawing IDs, revision numbers, or customer names.</li>
+                                <li><strong>One year per PID:</strong> Every PID belongs to one year. PIDs without a year are shown in red: pick the year from the dropdown. Use the year filter to see one year; the list is grouped by year.</li>
                             </ul>
                         </div>
                         <div class="lang-block-id">
@@ -464,6 +532,7 @@
                                 <li><strong>Pratinjau PDF di Peramban:</strong> Buka dan tinjau gambar teknis langsung di dalam peramban web tanpa harus mengunduh file ke komputer lokal.</li>
                                 <li><strong>Kontrol Akses:</strong> Akses gambar dikontrol secara ketat. Karyawan hanya dapat melihat gambar yang telah diberi izin akses untuk departemen atau akun mereka.</li>
                                 <li><strong>Pencarian Kode atau Tag:</strong> Temukan gambar teknik secara cepat menggunakan nomor identifikasi gambar, nomor revisi, atau nama pelanggan.</li>
+                                <li><strong>Satu tahun per PID:</strong> Setiap PID memiliki satu tahun. PID tanpa tahun ditampilkan merah: pilih tahunnya dari dropdown. Gunakan filter tahun; daftar dikelompokkan per tahun.</li>
                             </ul>
                         </div>
                     </div>
@@ -475,8 +544,8 @@
                 <div class="help-card">
                     <div class="help-card-header">
                         <i class="fas fa-file-import text-secondary"></i>
-                        <span class="lang-en">6. Data Imports & Exports</span>
-                        <span class="lang-id">6. Impor & Ekspor Data</span>
+                        <span class="lang-en">8. Data Imports & Exports</span>
+                        <span class="lang-id">8. Impor & Ekspor Data</span>
                     </div>
                     <div class="card-body p-4">
                         <div class="lang-block-en">
@@ -504,8 +573,8 @@
                 <div class="help-card">
                     <div class="help-card-header">
                         <i class="fas fa-bullhorn text-purple"></i>
-                        <span class="lang-en">7. Announcements & Notifications</span>
-                        <span class="lang-id">7. Pengumuman & Pemberitahuan</span>
+                        <span class="lang-en">9. Announcements & Notifications</span>
+                        <span class="lang-id">9. Pengumuman & Pemberitahuan</span>
                     </div>
                     <div class="card-body p-4">
                         <div class="lang-block-en">
@@ -531,8 +600,8 @@
                 <div class="help-card">
                     <div class="help-card-header">
                         <i class="fas fa-question-circle text-primary"></i>
-                        <span class="lang-en">8. Frequently Asked Questions (FAQ) & Troubleshooting</span>
-                        <span class="lang-id">8. Pertanyaan Umum (FAQ) & Solusi Masalah</span>
+                        <span class="lang-en">10. Frequently Asked Questions (FAQ) & Troubleshooting</span>
+                        <span class="lang-id">10. Pertanyaan Umum (FAQ) & Solusi Masalah</span>
                     </div>
                     <div class="card-body p-4">
                         
@@ -594,8 +663,8 @@
                     <div class="help-card-header bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-between">
                         <div class="d-flex align-items-center gap-2">
                             <i class="fas fa-headset fs-5 text-primary"></i>
-                            <span class="lang-en fw-bold">9. Need Help? / Support Contacts</span>
-                            <span class="lang-id fw-bold">9. Butuh Bantuan? / Kontak Dukungan</span>
+                            <span class="lang-en fw-bold">11. Need Help? / Support Contacts</span>
+                            <span class="lang-id fw-bold">11. Butuh Bantuan? / Kontak Dukungan</span>
                         </div>
                         <span class="badge bg-primary text-white text-xs px-2.5 py-1">Official Support</span>
                     </div>
