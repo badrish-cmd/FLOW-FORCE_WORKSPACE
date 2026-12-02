@@ -1,4 +1,5 @@
-"""Sales Follow-up: record and monitor follow-ups on approved quotes (no prices, no mails sent)."""
+"""Sales Follow-up: one row per enquiry (Zoho CRM deal), with its quote status and the daily follow-up log.
+No prices, no mails sent."""
 from django.conf import settings
 from django.db import models
 
@@ -28,7 +29,31 @@ class FollowupAccessChange(models.Model):
         ordering = ["-created_at"]
 
 
+class CrmConnection(models.Model):
+    """Read-only Zoho CRM connection of one company (set up with 'Connect Zoho CRM' on Team Access)."""
+    company = models.CharField(max_length=5, default="FFI", unique=True)
+    refresh_token = models.TextField(blank=True)
+    access_token = models.TextField(blank=True)
+    access_token_expires_at = models.DateTimeField(null=True, blank=True)
+    api_domain = models.CharField(max_length=200, blank=True)
+    connected_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    connected_at = models.DateTimeField(null=True, blank=True)
+    last_pull_at = models.DateTimeField(null=True, blank=True)
+    last_pull_ok = models.BooleanField(default=False)
+    last_pull_message = models.TextField(blank=True)
+
+    @classmethod
+    def get(cls, company="FFI"):
+        obj, _ = cls.objects.get_or_create(company=company)
+        return obj
+
+    @property
+    def is_connected(self):
+        return bool(self.refresh_token)
+
+
 class SalesFollowup(models.Model):
+    """One row per enquiry: the Zoho CRM deal (pulled daily) plus the workspace / Zoho Books quotes made for it."""
     STATUS_WAITING = "WAITING"
     STATUS_FOLLOWED_UP = "FOLLOWED_UP"
     STATUS_REVIEWING = "REVIEWING"
@@ -41,21 +66,39 @@ class SalesFollowup(models.Model):
         (STATUS_REVIEWING, "Customer reviewing"),
         (STATUS_WON, "PO received / Won"),
         (STATUS_LOST, "Lost"),
-        (STATUS_CANCELLED, "Cancelled (quote voided / deleted in Zoho)"),
+        (STATUS_CANCELLED, "Cancelled"),
     ]
     ENTRY_STATUSES = STATUS_CHOICES[:5]
     CLOSED = (STATUS_WON, STATUS_LOST, STATUS_CANCELLED)
 
-    quote = models.OneToOneField("vendor_quotes.VendorQuote", on_delete=models.CASCADE, related_name="sales_followup")
-    revision = models.ForeignKey("vendor_quotes.QuoteRevision", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    company = models.CharField(max_length=5, default="FFI", db_index=True)
     enquiry_no = models.CharField(max_length=100, db_index=True)
     customer_name = models.CharField(max_length=255, blank=True)
+
+    # Zoho CRM deal (filled by the daily pull)
+    crm_id = models.CharField(max_length=30, blank=True, db_index=True)
+    deal_name = models.CharField(max_length=255, blank=True)
+    owner_name = models.CharField(max_length=120, blank=True, db_index=True)
+    owner_email = models.CharField(max_length=254, blank=True)
+    crm_stage = models.CharField(max_length=60, blank=True, db_index=True)
+    product_group = models.CharField(max_length=100, blank=True)
+    sales_referral = models.CharField(max_length=60, blank=True)
+    closing_date = models.DateField(null=True, blank=True)
+    crm_created = models.DateField(null=True, blank=True, db_index=True)
+    crm_removed = models.BooleanField(default=False, help_text="No longer found in Zoho CRM")
+    pulled_at = models.DateTimeField(null=True, blank=True)
+
+    # Quotes
+    quote_made = models.BooleanField(default=False, db_index=True)
+    quote_numbers = models.CharField(max_length=255, blank=True, help_text="Workspace and Zoho Books quotation numbers")
+    books_numbers = models.CharField(max_length=255, blank=True, help_text="Zoho Books estimates found by the daily pull")
+    quote = models.ForeignKey("vendor_quotes.VendorQuote", null=True, blank=True, on_delete=models.SET_NULL, related_name="sales_followups")
+    revision = models.ForeignKey("vendor_quotes.QuoteRevision", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     vendor_name = models.CharField(max_length=200, blank=True)
     revision_label = models.CharField(max_length=20, blank=True)
     zoho_number = models.CharField(max_length=60, blank=True)
     zoho_deleted = models.BooleanField(default=False, help_text="The quotation was deleted in Zoho Books")
     approved_at = models.DateTimeField(null=True, blank=True)
-
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_WAITING, db_index=True)
     next_followup_date = models.DateField(null=True, blank=True, db_index=True)
@@ -65,14 +108,29 @@ class SalesFollowup(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-approved_at"]
+        ordering = ["-crm_created", "-approved_at"]
+        constraints = [models.UniqueConstraint(fields=["company", "enquiry_no"], name="sf_one_row_per_enquiry")]
 
     def __str__(self):
-        return f"{self.enquiry_no} {self.zoho_number}"
+        return self.enquiry_no
 
     @property
     def is_open(self):
         return self.status not in self.CLOSED
+
+    @property
+    def is_marketing(self):
+        return self.owner_email.lower() == "mktg@flow-force.com" or self.owner_name.lower().startswith("marketing")
+
+    @property
+    def follow_up_with(self):
+        """Who she chases for this enquiry."""
+        from django.conf import settings as s
+        if self.is_marketing:
+            return list(getattr(s, "SALES_FOLLOWUP_MARKETING_CONTACTS", ["Adhika", "Linda", "Uma sir"]))
+        if not self.quote_made:
+            return list(getattr(s, "SALES_FOLLOWUP_NO_QUOTE_CONTACTS", ["Uma sir", "Priyanka"]))
+        return [self.owner_name or "Sales team"]
 
 
 class FollowupEntry(models.Model):

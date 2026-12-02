@@ -12,8 +12,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import services
-from .models import FollowupAccess, FollowupAccessChange, FollowupEntry, SalesFollowup
+from . import crm, services
+from .models import CrmConnection, FollowupAccess, FollowupAccessChange, FollowupEntry, SalesFollowup
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -33,9 +33,16 @@ def _ctx(request, **extra):
 
 
 
-def _contacts():
+def _contacts(fu=None):
+    """Names for the 'Followed up with' picker: the people to chase on this enquiry first."""
+    from django.conf import settings
+    first = list(fu.follow_up_with) if fu else []
+    owners = SalesFollowup.objects.exclude(owner_name="").exclude(owner_name__istartswith="marketing") \
+        .values_list("owner_name", flat=True).distinct()
     seen = FollowupEntry.objects.values_list("contacted", flat=True).distinct()[:200]
-    return sorted(set(seen) | set(SALES_EMAILS), key=str.lower)
+    rest = (set(owners) | set(seen) | set(settings.SALES_FOLLOWUP_NO_QUOTE_CONTACTS)
+            | set(settings.SALES_FOLLOWUP_MARKETING_CONTACTS) | set(SALES_EMAILS)) - set(first)
+    return first + sorted(rest, key=str.lower)
 
 
 def _parse_date(s):
@@ -47,8 +54,26 @@ def _parse_date(s):
 
 def _entry_data(post):
     return {"date": _parse_date(post.get("date")) or timezone.localdate(), "contacted": post.get("contacted", ""),
-            "channel": post.get("channel", "EMAIL"), "update_text": post.get("update_text", ""),
+            "channel": post.get("channel") or "OTHER", "update_text": post.get("update_text", ""),
             "status": post.get("status", ""), "next_date": _parse_date(post.get("next_date"))}
+
+
+SORTS = {
+    "next": "next_followup_date", "enquiry": "crm_created", "created": "crm_created", "customer": "customer_name",
+    "owner": "owner_name", "closing": "closing_date", "last": "last_followup_date", "stage": "crm_stage",
+}
+
+
+def _sorted(qs, sort, direction):
+    """Default: open first, then next follow-up date. Otherwise by the clicked column (empty values last)."""
+    from django.db.models import F
+    field = SORTS.get(sort)
+    if not field:
+        return qs.order_by("closed", F("next_followup_date").asc(nulls_last=True), "-crm_created", "-id")
+    desc = direction == "desc"
+    expr = F(field).desc(nulls_last=True) if desc else F(field).asc(nulls_last=True)
+    tie = ("-enquiry_no" if desc else "enquiry_no") if sort in ("enquiry", "created") else "-crm_created"
+    return qs.order_by(expr, tie, "-id")
 
 
 @login_required
@@ -60,35 +85,83 @@ def followup_list(request):
     except Exception as e:
         logger.exception("sales follow-up sync failed: %s", e)
     today = timezone.localdate()
-    q = request.GET.get("q", "").strip()
-    view = request.GET.get("view", "open")
+    g = request.GET
+    q = g.get("q", "").strip()
+    view = g.get("view", "open")
+    f_quote, f_owner, f_stage, f_due = g.get("quote", ""), g.get("owner", ""), g.get("stage", ""), g.get("due", "")
+    sort, direction = g.get("sort", ""), ("asc" if g.get("dir") == "asc" else "desc") if g.get("dir") else ""
+    if sort and not direction:
+        direction = "asc" if sort in ("next", "customer", "owner", "closing", "stage") else "desc"
+
     base = SalesFollowup.objects.all()
     if q:
-        base = base.filter(Q(enquiry_no__icontains=q) | Q(customer_name__icontains=q) | Q(zoho_number__icontains=q)
-                           | Q(vendor_name__icontains=q))
+        base = base.filter(Q(enquiry_no__icontains=q) | Q(customer_name__icontains=q) | Q(deal_name__icontains=q)
+                           | Q(quote_numbers__icontains=q) | Q(zoho_number__icontains=q) | Q(vendor_name__icontains=q))
+    if f_quote == "made":
+        base = base.filter(quote_made=True)
+    elif f_quote == "not":
+        base = base.filter(quote_made=False)
+    if f_owner == "-":
+        base = base.filter(owner_name="")
+    elif f_owner:
+        base = base.filter(owner_name=f_owner)
+    if f_stage:
+        base = base.filter(crm_stage=f_stage)
     open_q = ~Q(status__in=SalesFollowup.CLOSED)
+    if f_due == "today":
+        base = base.filter(open_q, next_followup_date=today)
+    elif f_due == "overdue":
+        base = base.filter(open_q, next_followup_date__lt=today)
+    elif f_due == "none":
+        base = base.filter(open_q, next_followup_date__isnull=True)
     due_q = open_q & Q(next_followup_date__lte=today)
     cards = [
         ("open", "Open", base.filter(open_q).count(), "text-slate-900"),
         ("due", "Due today / overdue", base.filter(due_q).count(), "text-red-600"),
+        ("noquote", "Quote not made", base.filter(open_q, quote_made=False).count(), "text-orange-600"),
         ("never", "No follow-up yet", base.filter(open_q, followup_count=0).count(), "text-amber-600"),
-        ("WON", "PO received / Won", base.filter(status=SalesFollowup.STATUS_WON).count(), "text-emerald-600"),
+        ("WON", "Won", base.filter(status=SalesFollowup.STATUS_WON).count(), "text-emerald-600"),
         ("LOST", "Lost", base.filter(status=SalesFollowup.STATUS_LOST).count(), "text-slate-500"),
-        ("all", "All approved", base.count(), "text-blue-700"),
+        ("all", "All", base.count(), "text-blue-700"),
     ]
     qs = base
     if view == "open":
         qs = qs.filter(open_q)
     elif view == "due":
         qs = qs.filter(due_q)
+    elif view == "noquote":
+        qs = qs.filter(open_q, quote_made=False)
     elif view == "never":
         qs = qs.filter(open_q, followup_count=0)
     elif view in dict(SalesFollowup.STATUS_CHOICES):
         qs = qs.filter(status=view)
     qs = qs.annotate(closed=Case(When(status__in=SalesFollowup.CLOSED, then=Value(1)), default=Value(0),
-                                 output_field=IntegerField())).order_by("closed", "next_followup_date", "-approved_at")
-    page = Paginator(qs, 50).get_page(request.GET.get("page"))
-    return render(request, "sales_followup/list.html", _ctx(request, page=page, q=q, view=view, cards=cards))
+                                 output_field=IntegerField()))
+    qs = _sorted(qs, sort, direction)
+    page = Paginator(qs, 50).get_page(g.get("page"))
+
+    keep = {k: v for k, v in {"view": view, "q": q, "quote": f_quote, "owner": f_owner, "stage": f_stage,
+                                "due": f_due}.items() if v}
+    from urllib.parse import urlencode
+    filters_qs = urlencode(keep)
+    sort_links = {}
+    for key in SORTS:
+        nxt = "asc" if (sort == key and direction == "desc") else "desc"
+        if sort != key and key in ("next", "customer", "owner", "closing", "stage"):
+            nxt = "asc"
+        sort_links[key] = urlencode({**keep, "sort": key, "dir": nxt})
+    owners = (SalesFollowup.objects.exclude(owner_name="").values_list("owner_name", flat=True)
+              .distinct().order_by("owner_name"))
+    stages = (SalesFollowup.objects.exclude(crm_stage="").values_list("crm_stage", flat=True)
+              .distinct().order_by("crm_stage"))
+    conn = CrmConnection.objects.filter(company="FFI").first()
+    return render(request, "sales_followup/list.html", _ctx(
+        request, page=page, q=q, view=view, cards=cards, f_quote=f_quote, f_owner=f_owner, f_stage=f_stage,
+        f_due=f_due, sort=sort, direction=direction, owners=list(owners), stages=list(stages),
+        filters_qs=filters_qs, page_qs=urlencode({**keep, **({"sort": sort, "dir": direction} if sort else {})}),
+        sort_links=sort_links, conn=conn,
+        card_qs=urlencode({**{k: v for k, v in keep.items() if k != "view"}, **({"sort": sort, "dir": direction} if sort else {})}),
+        any_filter=bool(q or f_quote or f_owner or f_stage or f_due)))
 
 
 @login_required
@@ -106,7 +179,7 @@ def followup_detail(request, pk):
             return redirect("sales_followup:detail", fu.pk)
     entries = fu.entries.select_related("created_by")
     return render(request, "sales_followup/detail.html", _ctx(
-        request, fu=fu, entries=entries, contacts=_contacts(),
+        request, fu=fu, entries=entries, contacts=_contacts(fu),
         can_change={e.id: services.can_change_entry(request.user, e) for e in entries},
         default_next=timezone.localdate() + timedelta(days=1),
         logs=fu.logs.select_related("user")[:30]))
@@ -129,7 +202,7 @@ def entry_edit(request, entry_id):
             messages.success(request, "Entry updated.")
             return redirect("sales_followup:detail", entry.followup_id)
     return render(request, "sales_followup/entry_edit.html", _ctx(request, entry=entry, fu=entry.followup,
-                                                                   contacts=_contacts()))
+                                                                   contacts=_contacts(entry.followup)))
 
 
 @login_required
@@ -200,5 +273,60 @@ def team_access(request):
         rows.append({"user": u, "admin": admin, "level": services.LEVEL_ADMIN if admin else (a.level if a else ""),
                      "granted_by": a.granted_by if a else None, "updated_at": a.updated_at if a else None})
     rows.sort(key=lambda r: (0 if r["admin"] else 1 if r["level"] else 2, (r["user"].full_name or r["user"].email).lower()))
+    from vendor_quotes.services import zoho
+    conns = [CrmConnection.get(c) for c in crm.companies()]
     return render(request, "sales_followup/access.html", _ctx(
-        request, rows=rows, q=q, changes=FollowupAccessChange.objects.select_related("user", "changed_by")[:30]))
+        request, rows=rows, q=q, crm_conns=conns, zoho_configured=zoho.is_configured(), changes=FollowupAccessChange.objects.select_related("user", "changed_by")[:30]))
+
+
+# ---------------------------------------------------------------- Zoho CRM connection (admins)
+
+@login_required
+def crm_connect(request):
+    if not services.is_admin(request.user):
+        return _forbid("Only Admins and Super Admins can connect Zoho CRM.")
+    import secrets
+    from vendor_quotes.services import zoho
+    if not zoho.is_configured():
+        messages.error(request, "Add ZOHO_CLIENT_ID and ZOHO_CLIENT_SECRET to the server .env first.")
+        return redirect("sales_followup:access")
+    company = request.GET.get("company") if request.GET.get("company") in crm.companies() else crm.companies()[0]
+    state = secrets.token_urlsafe(24)
+    request.session["zoho_oauth_state"] = state
+    request.session["zoho_oauth_company"] = company
+    request.session["zoho_oauth_kind"] = "crm"
+    return redirect(crm.authorize_url(state))
+
+
+def crm_callback(request):
+    """Called from the shared Zoho callback URL when the connection was started here."""
+    request.session.pop("zoho_oauth_kind", None)
+    if not services.is_admin(request.user):
+        return _forbid("Only Admins and Super Admins can connect Zoho CRM.")
+    company = request.session.pop("zoho_oauth_company", "FFI")
+    if request.GET.get("state") != request.session.pop("zoho_oauth_state", None):
+        messages.error(request, "Zoho connection expired or was not started here. Please try again.")
+        return redirect("sales_followup:access")
+    if request.GET.get("error"):
+        messages.error(request, f"Zoho said: {request.GET['error']}")
+        return redirect("sales_followup:access")
+    try:
+        crm.exchange_code(request.GET.get("code", ""), request.user, company)
+    except crm.CrmError as e:
+        messages.error(request, f"Couldn't connect Zoho CRM for {company}: {e}")
+        return redirect("sales_followup:access")
+    from .tasks import pull_crm_deals
+    pull_crm_deals.delay()            # first pull now; afterwards every day at 07:00
+    messages.success(request, f"Zoho CRM connected for {company}. The deals are being read now and then every day at 7:00 AM.")
+    return redirect("sales_followup:access")
+
+
+@login_required
+@require_POST
+def crm_disconnect(request):
+    if not services.is_admin(request.user):
+        return _forbid("Only Admins and Super Admins can disconnect Zoho CRM.")
+    company = request.POST.get("company") if request.POST.get("company") in crm.companies() else "FFI"
+    crm.disconnect(company)
+    messages.success(request, f"Zoho CRM disconnected for {company}.")
+    return redirect("sales_followup:access")

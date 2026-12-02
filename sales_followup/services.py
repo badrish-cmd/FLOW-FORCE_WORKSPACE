@@ -71,86 +71,118 @@ def log(fu, message, user):
     FollowupLog.objects.create(followup=fu, label=str(fu) if fu else "", user=user, message=message)
 
 
-# ---------------------------------------------------------------- approved quotes -> follow-up rows
+# ---------------------------------------------------------------- workspace quotes -> follow-up rows
 
-def _apply(quote, revs):
-    """Create/refresh the follow-up row of one quote. revs: its revisions, newest first."""
-    from vendor_quotes.models import QuoteRevision
-    approved = next((r for r in revs if r.status == QuoteRevision.STATUS_APPROVED), None)
-    voided = next((r for r in revs if r.status == QuoteRevision.STATUS_VOID), None)
-    if not approved and not voided:
-        return None
-    rev = approved or voided
-    fu = SalesFollowup.objects.filter(quote=quote).first()
-    created = fu is None
-    if created:
-        fu = SalesFollowup(quote=quote)
-    fu.revision = rev
-    fu.enquiry_no = quote.enquiry.number
-    fu.customer_name = quote.enquiry.customer_name
-    fu.vendor_name = quote.vendor.name
-    fu.revision_label = rev.label
-    fu.zoho_number = rev.zoho_estimate_number or fu.zoho_number
-    fu.approved_at = rev.decided_at or rev.updated_at
-    was_deleted = fu.zoho_deleted
-    fu.zoho_deleted = bool(approved and approved.zoho_deleted)
+def _quote_info(quotes):
+    """{(company, ENQ upper): info} from workspace quotes that have an approved or voided revision."""
+    from vendor_quotes.models import QuoteRevision as QR
+    info = {}
+    for q in quotes:
+        revs = list(q.revisions.all())
+        approved = next((r for r in revs if r.status == QR.STATUS_APPROVED), None)
+        voided = next((r for r in revs if r.status == QR.STATUS_VOID), None)
+        rev = approved or voided
+        if not rev:
+            continue
+        key = (q.enquiry.company or "FFI", q.enquiry.number.upper())
+        i = info.setdefault(key, {"number": q.enquiry.number, "customer": q.enquiry.customer_name, "live": [],
+                                  "deleted": [], "latest": None, "any_live": False})
+        when = rev.decided_at or rev.updated_at
+        number = rev.zoho_estimate_number or ""
+        if approved and not approved.zoho_deleted:
+            i["any_live"] = True
+            i["live"].append(number or "(Zoho no. pending)")
+        elif approved:
+            i["deleted"].append(number)
+        live_first = (bool(approved and not approved.zoho_deleted), when)
+        if i["latest"] is None or live_first > i["latest"][0]:
+            i["latest"] = (live_first, q, rev, when)
+    return info
+
+
+def _refresh(fu, inf, created):
+    """Work out quote status, numbers and who to chase. Returns a log note or ''."""
     note = ""
-    if approved and fu.zoho_deleted:
-        if fu.status not in SalesFollowup.CLOSED or fu.status == SalesFollowup.STATUS_CANCELLED:
-            if fu.status != SalesFollowup.STATUS_CANCELLED:
-                note = f"Quotation {fu.zoho_number} was deleted in Zoho Books - follow-up cancelled"
+    if inf:
+        _, q, rev, when = inf["latest"]
+        fu.quote, fu.revision, fu.vendor_name, fu.revision_label = q, rev, q.vendor.name, rev.label
+        fu.zoho_number = rev.zoho_estimate_number or fu.zoho_number
+        fu.approved_at = when
+        if not fu.customer_name:
+            fu.customer_name = inf["customer"]
+    was_deleted = fu.zoho_deleted
+    fu.zoho_deleted = bool(inf and not inf["any_live"] and inf["deleted"])
+    numbers = list(inf["live"]) if inf else []
+    for n in (x.strip() for x in fu.books_numbers.split(",")):
+        base = n.split(" (")[0]
+        if n and not any(base == m.split(" (")[0] for m in numbers):
+            numbers.append(n)
+    fu.quote_numbers = ", ".join(numbers)[:255]
+    fu.quote_made = bool((inf and inf["any_live"]) or fu.books_numbers)
+    if fu.zoho_deleted and not was_deleted:
+        note = f"Quotation {fu.zoho_number} was deleted in Zoho Books"
+    if fu.crm_id:
+        # A CRM deal stays open when its quote is voided/deleted: it moves back to "quote not made".
+        if fu.status == SalesFollowup.STATUS_CANCELLED and not fu.crm_removed:
+            fu.status = SalesFollowup.STATUS_WAITING
+    elif inf:
+        if inf["any_live"]:
+            if fu.status == SalesFollowup.STATUS_CANCELLED:
+                fu.status = SalesFollowup.STATUS_WAITING          # voided / deleted, then revised and approved again
+                if was_deleted:
+                    note = f"New quotation {fu.zoho_number} - follow-up open again"
+        elif fu.status not in (SalesFollowup.STATUS_WON, SalesFollowup.STATUS_LOST):
+            if fu.zoho_deleted and fu.status != SalesFollowup.STATUS_CANCELLED:
+                note += " - follow-up cancelled"
             fu.status = SalesFollowup.STATUS_CANCELLED
-    elif approved:
-        if fu.status == SalesFollowup.STATUS_CANCELLED:
-            fu.status = SalesFollowup.STATUS_WAITING          # voided / deleted, then revised and approved again
-            if was_deleted:
-                note = f"New quotation {fu.zoho_number} - follow-up open again"
-        if created and not fu.next_followup_date:
-            fu.next_followup_date = timezone.localtime(fu.approved_at).date() + timedelta(days=1)
-    else:
-        fu.status = SalesFollowup.STATUS_CANCELLED
-    fu.save()
-    if note:
-        log(fu, note, None)
-    return fu
+    if created and not fu.next_followup_date:
+        base = timezone.localtime(fu.approved_at).date() if fu.approved_at else timezone.localdate() - timedelta(days=1)
+        fu.next_followup_date = base + timedelta(days=1)
+    return note
 
 
-def sync_quote(quote_id):
-    from vendor_quotes.models import VendorQuote
-    quote = VendorQuote.objects.select_related("enquiry", "vendor").filter(pk=quote_id).first()
-    if not quote:
-        return None
-    return _apply(quote, list(quote.revisions.order_by("-number")))
+TRACKED = ("quote_id", "revision_id", "vendor_name", "revision_label", "zoho_number", "approved_at", "customer_name",
+           "zoho_deleted", "quote_numbers", "quote_made", "status", "next_followup_date")
 
 
-def sync_all():
-    """Bring every approved (or voided) quote into the follow-up list. Cheap enough to run on page load."""
+def sync_all(only=None):
+    """Bring workspace quotes onto the enquiry rows (no Zoho calls - cheap enough for every page load).
+    only: (company, enquiry_no) to refresh just that enquiry."""
     from django.db.models import Prefetch
     from vendor_quotes.models import QuoteRevision, VendorQuote
     revs = QuoteRevision.objects.order_by("-number").only(
         "id", "quote_id", "number", "status", "decided_at", "updated_at", "zoho_estimate_number", "zoho_deleted")
     quotes = (VendorQuote.objects.filter(revisions__status__in=[QuoteRevision.STATUS_APPROVED, QuoteRevision.STATUS_VOID])
               .distinct().select_related("enquiry", "vendor").prefetch_related(Prefetch("revisions", queryset=revs)))
-    existing = {f.quote_id: f for f in SalesFollowup.objects.all()}
+    rows = SalesFollowup.objects.all()
+    if only:
+        quotes = quotes.filter(enquiry__company=only[0], enquiry__number__iexact=only[1])
+        rows = rows.filter(company=only[0], enquiry_no__iexact=only[1])
+    info = _quote_info(quotes)
+    existing = {(f.company, f.enquiry_no.upper()): f for f in rows}
     changed = 0
-    for q in quotes:
-        rs = list(q.revisions.all())
-        fu = existing.get(q.id)
-        if fu:
-            from vendor_quotes.models import QuoteRevision as QR
-            approved = next((r for r in rs if r.status == QR.STATUS_APPROVED), None)
-            want_rev = approved or next((r for r in rs if r.status == QR.STATUS_VOID), None)
-            want_status_cancel = approved is None
-            same = (fu.revision_id == (want_rev.id if want_rev else None)
-                    and fu.zoho_number == (want_rev.zoho_estimate_number or fu.zoho_number)
-                    and fu.enquiry_no == q.enquiry.number and fu.customer_name == q.enquiry.customer_name
-                    and fu.zoho_deleted == bool(approved and approved.zoho_deleted)
-                    and (fu.status == SalesFollowup.STATUS_CANCELLED) == (want_status_cancel or fu.zoho_deleted))
-            if same:
-                continue
-        _apply(q, rs)
-        changed += 1
+    for key in set(info) | set(existing):
+        fu = existing.get(key)
+        created = fu is None
+        if created:
+            fu = SalesFollowup(company=key[0], enquiry_no=info[key]["number"])
+        before = None if created else tuple(getattr(fu, k) for k in TRACKED)
+        note = _refresh(fu, info.get(key), created)
+        if created or before != tuple(getattr(fu, k) for k in TRACKED):
+            fu.save()
+            changed += 1
+        if note:
+            log(fu, note, None)
     return changed
+
+
+def sync_quote(quote_id):
+    from vendor_quotes.models import VendorQuote
+    quote = VendorQuote.objects.select_related("enquiry").filter(pk=quote_id).first()
+    if not quote:
+        return None
+    sync_all(only=(quote.enquiry.company or "FFI", quote.enquiry.number))
+    return SalesFollowup.objects.filter(company=quote.enquiry.company or "FFI", enquiry_no__iexact=quote.enquiry.number).first()
 
 
 # ---------------------------------------------------------------- entries
@@ -197,7 +229,7 @@ def _clean(data):
 @transaction.atomic
 def add_entry(fu, data, user):
     if fu.status == SalesFollowup.STATUS_CANCELLED:
-        raise FollowupError("This quote was voided - no follow-up needed.")
+        raise FollowupError("This follow-up is cancelled - no follow-up needed.")
     e = FollowupEntry.objects.create(followup=fu, created_by=user, **_clean(data))
     log(fu, f"Follow-up recorded ({e.get_status_display()})", user)
     recompute(fu)
