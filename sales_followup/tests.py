@@ -366,7 +366,11 @@ class CrmDealsTests(TestCase):
         self.client.force_login(self.admin)
         r = self.client.get(reverse("sales_followup:crm_connect"))
         self.assertIn("ZohoCRM.coql.READ", r["Location"])
-        state = self.client.session["zoho_oauth_state"]
+        from urllib.parse import parse_qs, urlparse
+        state = parse_qs(urlparse(r["Location"]).query)["state"][0]
+        session = self.client.session            # another tab wiped the session: must still work
+        session.pop("zoho_oauth_kind", None)
+        session.save()
         from . import crm
         with mock.patch.object(crm, "exchange_code") as ex, mock.patch("sales_followup.tasks.pull_crm_deals.delay") as d:
             r = self.client.get(reverse("vendor_quotes:zoho_callback"), {"state": state, "code": "c"})

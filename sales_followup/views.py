@@ -281,19 +281,31 @@ def team_access(request):
 
 # ---------------------------------------------------------------- Zoho CRM connection (admins)
 
+CRM_STATE_SALT = "sales-followup-crm-oauth"
+
+
+def crm_state(request):
+    """The signed state of a CRM connection ({'c': company, 'u': user id}) or None.
+    Carried in the Zoho link itself, so it doesn't depend on the browser session."""
+    from django.core import signing
+    try:
+        data = signing.loads(request.GET.get("state", ""), salt=CRM_STATE_SALT, max_age=1800)
+    except signing.BadSignature:
+        return None
+    return data if isinstance(data, dict) and data.get("k") == "crm" else None
+
+
 @login_required
 def crm_connect(request):
     if not services.is_admin(request.user):
         return _forbid("Only Admins and Super Admins can connect Zoho CRM.")
-    import secrets
+    from django.core import signing
     from vendor_quotes.services import zoho
     if not zoho.is_configured():
         messages.error(request, "Add ZOHO_CLIENT_ID and ZOHO_CLIENT_SECRET to the server .env first.")
         return redirect("sales_followup:access")
     company = request.GET.get("company") if request.GET.get("company") in crm.companies() else crm.companies()[0]
-    state = secrets.token_urlsafe(24)
-    request.session["zoho_oauth_state"] = state
-    request.session["zoho_oauth_company"] = company
+    state = signing.dumps({"k": "crm", "c": company, "u": request.user.pk}, salt=CRM_STATE_SALT)
     request.session["zoho_oauth_kind"] = "crm"
     return redirect(crm.authorize_url(state))
 
@@ -303,10 +315,11 @@ def crm_callback(request):
     request.session.pop("zoho_oauth_kind", None)
     if not services.is_admin(request.user):
         return _forbid("Only Admins and Super Admins can connect Zoho CRM.")
-    company = request.session.pop("zoho_oauth_company", "FFI")
-    if request.GET.get("state") != request.session.pop("zoho_oauth_state", None):
-        messages.error(request, "Zoho connection expired or was not started here. Please try again.")
+    data = crm_state(request)
+    if not data or data.get("u") != request.user.pk:
+        messages.error(request, "Zoho connection expired or was started by someone else. Please click Connect Zoho CRM again.")
         return redirect("sales_followup:access")
+    company = data.get("c") if data.get("c") in crm.companies() else "FFI"
     if request.GET.get("error"):
         messages.error(request, f"Zoho said: {request.GET['error']}")
         return redirect("sales_followup:access")

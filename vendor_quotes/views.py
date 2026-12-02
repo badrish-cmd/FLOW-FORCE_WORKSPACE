@@ -819,8 +819,8 @@ def zoho_connect(request):
 
 @login_required
 def zoho_callback(request):
-    if request.session.get("zoho_oauth_kind") == "crm":      # same redirect URI, started from Sales Follow-up
-        from sales_followup.views import crm_callback
+    from sales_followup.views import crm_callback, crm_state
+    if crm_state(request) or request.session.get("zoho_oauth_kind") == "crm":   # started from Sales Follow-up
         return crm_callback(request)
     if (resp := _guard(request, approve=True)):
         return resp
