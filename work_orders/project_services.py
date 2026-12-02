@@ -931,7 +931,7 @@ def my_open_stages(user):
 
 # ================================================================== people without login
 
-def save_person(user, *, person_id=None, name, designation="", email="", delete=False):
+def save_person(user, *, person_id=None, name, designation="", email="", delete=False, responsible_id=None):
     if not base.is_admin(user) and not base.can_create(user):
         raise WorkOrderError("Only admins and work order creators can edit this list.")
     p = WOPerson.objects.filter(pk=person_id).first() if person_id else None
@@ -944,25 +944,41 @@ def save_person(user, *, person_id=None, name, designation="", email="", delete=
         raise WorkOrderError("Type the name.")
     p = p or WOPerson()
     p.name, p.designation, p.email, p.is_active = name, _txt(designation, 120), _txt(email, 254), True
+    if responsible_id is not None:
+        p.responsible = _user(responsible_id)
     p.save()
     return p
 
 
+def _stage_line(st):
+    dates = ""
+    if getattr(st, "eff_start", None) or st.target_date:
+        dates = f" ({st.eff_start:%d/%m/%Y} - " if getattr(st, "eff_start", None) else " (until "
+        dates += f"{st.target_date:%d/%m/%Y})" if st.target_date else "open)"
+    return f"Stage {st.number} - {st.name}{dates}"
+
+
 def stage_mail_on_issue(wo):
-    """When the work order is issued: everyone on a stage gets the list of his stages with target dates.
-    Workspace users get it inside their work order mail; people without login get a short mail if they have one."""
-    per_user, per_person = {}, {}
-    for st in wo.wo_stages.prefetch_related("people", "other_people"):
-        line = f"Stage {st.number} - {st.name}" + (f" (target {st.target_date:%d/%m/%Y})" if st.target_date else "")
+    """When the work order is issued, per workspace user:
+      lines[user_id]  - his own stages (shown in his work order mail)
+      relay[user_id]  - people without email he is responsible for, with their stages (he informs them)
+    Extra names with their own email get a short mail with their stages."""
+    lines, relay, per_email = {}, {}, {}
+    stages = stage_dates(list(wo.wo_stages.prefetch_related("people", "other_people__responsible")))
+    for st in stages:
+        line = _stage_line(st)
         for u in st.people.all():
-            per_user.setdefault(u.id, []).append(line)
+            lines.setdefault(u.id, []).append(line)
         for p in st.other_people.all():
             if p.email:
-                per_person.setdefault(p.email.lower(), []).append(line)
-    for email, lines in per_person.items():
+                per_email.setdefault(p.email.lower(), []).append(line)
+            elif p.responsible_id:
+                relay.setdefault(p.responsible_id, {}).setdefault(p.name, []).append(line)
+    for email, ls in per_email.items():
         _mail([email], f"Your stages on {wo.display_number} - {wo.pid_label}", "Your stages on this work order",
-              "You are on these stages of the work order:", wo, lines=lines)
-    return per_user
+              "You are on these stages of the work order:", wo, lines=ls)
+    relay_lines = {uid: [f"{name}: " + "; ".join(ls) for name, ls in people.items()] for uid, people in relay.items()}
+    return lines, relay_lines
 
 
 # ================================================================== standard stages

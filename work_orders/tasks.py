@@ -1,6 +1,7 @@
 import logging
 
 from celery import shared_task
+from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
@@ -8,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
+User = get_user_model()
 MAX_ATTACH_BYTES = 15 * 1024 * 1024
 
 
@@ -40,25 +42,34 @@ def issue_work_order(wo_id):
                f"The work order PDF and the files are attached."
                + (" Tick your tasks in the workspace as you finish them." if wo.is_project else ""))
     assignees = list(wo.assignees.filter(is_active=True))
-    services.notify(assignees, f"New work order: {wo.number}", message, wo)
-    stage_lines = {}
+    stage_lines, relay_lines = {}, {}
     if wo.is_project:
         from .project_services import stage_mail_on_issue
-        stage_lines = stage_mail_on_issue(wo)
-    for u in assignees:
-        if not u.email:
-            continue
-        html = render_to_string("work_orders/email.html", {"name": u.full_name or u.email, "title": title,
-                                                           "message": message, "wo": wo, "url": url,
+        stage_lines, relay_lines = stage_mail_on_issue(wo)
+        # an employee responsible for people without email gets the work order even if he isn't on it himself
+        extra = [u for u in User.objects.filter(pk__in=relay_lines.keys(), is_active=True) if u not in assignees]
+        assignees += extra
+    services.notify(assignees, f"New work order: {wo.number}", message, wo)
+    subject = (f"[Flow-Force] Work Order {wo.number} - Internal - {wo.reference}" if wo.is_internal
+               else f"[Flow-Force] Work Order {wo.number} - PID {wo.pid} - {wo.customer_name}")[:255]
+    recipients = [(u.email, u.full_name or u.email, message, stage_lines.get(u.id, []), relay_lines.get(u.id, []))
+                  for u in assignees if u.email]
+    sent_to = {r[0].lower() for r in recipients}
+    for email in getattr(settings, "WORK_ORDER_COPY_EMAILS", []):
+        if email.lower() not in sent_to:      # a copy of every work order (records)
+            recipients.append((email, "", f"For your records: work order {wo.number} ({wo.pid_label}) was approved "
+                                          f"and issued. The work order PDF and the files are attached.", [], []))
+            sent_to.add(email.lower())
+    for email, name, msg_text, own, relay in recipients:
+        html = render_to_string("work_orders/email.html", {"name": name, "title": title,
+                                                           "message": msg_text, "wo": wo, "url": url,
                                                            "files": [n for n, _ in files], "linked": linked,
-                                                           "lines": stage_lines.get(u.id, []),
-                                                           "lines_title": "Your stages on this work order:"})
-        subject = (f"[Flow-Force] Work Order {wo.number} - Internal - {wo.reference}" if wo.is_internal
-                   else f"[Flow-Force] Work Order {wo.number} - PID {wo.pid} - {wo.customer_name}")[:255]
-        log = EmailLog.objects.create(recipient_email=u.email, subject=subject, body=html,
+                                                           "lines": own, "lines_title": "Your stages on this work order:",
+                                                           "relay": relay})
+        log = EmailLog.objects.create(recipient_email=email, subject=subject, body=html,
                                       email_type="WORK_ORDER_MAIL", status="PENDING", max_retries=1)
         try:
-            msg = EmailMultiAlternatives(subject, f"{title}\n\n{message}\n\nOpen: {url}", settings.DEFAULT_FROM_EMAIL, [u.email])
+            msg = EmailMultiAlternatives(subject, f"{title}\n\n{msg_text}\n\nOpen: {url}", settings.DEFAULT_FROM_EMAIL, [email])
             msg.attach_alternative(html, "text/html")
             msg.attach(f"{wo.number}.pdf", pdf, "application/pdf")
             for name, data in files:
@@ -66,10 +77,10 @@ def issue_work_order(wo_id):
             msg.send(fail_silently=False)
             log.status, log.sent_at = "SENT", timezone.now()
         except Exception as e:
-            logger.exception("work order mail to %s failed", u.email)
+            logger.exception("work order mail to %s failed", email)
             log.status, log.error_message = "FAILED", str(e)[:1000]
         log.save()
-    services.event(wo, "issued", f"PDF made and emailed to {', '.join(u.full_name or u.email for u in assignees) or 'nobody'}", None)
+    services.event(wo, "issued", f"PDF made and emailed to {', '.join(r[1] or r[0] for r in recipients) or 'nobody'}", None)
 
 
 @shared_task

@@ -352,6 +352,8 @@ class WOPerson(models.Model):
     name = models.CharField(max_length=120)
     designation = models.CharField(max_length=120, blank=True)
     email = models.EmailField(blank=True, help_text="Optional - gets the stage mail when a work order is issued")
+    responsible = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="+", help_text="Employee who passes the work order on to this person")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

@@ -20,7 +20,7 @@ MEDIA = tempfile.mkdtemp(prefix="wo-proj-test-")
 TICK = ["automation@flow-force.com", "operations@flow-force.com"]
 
 
-@override_settings(CELERY_TASK_ALWAYS_EAGER=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+@override_settings(WORK_ORDER_COPY_EMAILS=[], CELERY_TASK_ALWAYS_EAGER=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
                    MEDIA_ROOT=MEDIA, WORK_ORDER_TICK_EMAILS=TICK)
 class WOBase(TestCase):
     @classmethod
@@ -734,3 +734,36 @@ class EditWhileWaitingTests(WOBase):
         services.approve(wo, self.gm)
         wo.refresh_from_db()
         self.assertFalse(ps.can_edit(self.creator, wo))                 # after approval: revision only
+
+
+class IssueMailRecipientsTests(WOBase):
+    @override_settings(WORK_ORDER_COPY_EMAILS=["esthie.engela@flow-force.com"])
+    def test_awan_informs_people_without_email_and_esthie_gets_a_copy(self):
+        from django.core import mail
+        from .models import WOPerson
+        awan = EmployeeUser.objects.create_user(email="warehouse@flow-force.com", password="x", role="EMPLOYEE",
+                                                full_name="AWAN", status="APPROVED")
+        heri, david = WOPerson.objects.get(name="Heri Setiwan"), WOPerson.objects.get(name="David")
+        heri.responsible = awan; heri.save()
+        self.login(self.admin)
+        self.client.post(reverse("work_orders:access"), {"person_action": "save", "person_id": david.id, "name": "David",
+                                                         "responsible": awan.id})
+        david.refresh_from_db()
+        self.assertEqual(david.responsible, awan)
+        wo = self.create()
+        wo.wo_stages.get(name="Manufacturing").other_people.set([heri])
+        wo.wo_stages.get(name="Packing").other_people.set([david])
+        self.ready(wo)
+        services.submit(wo, self.creator)
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            services.approve(wo, self.gm)
+        to = {m.to[0]: m for m in mail.outbox}
+        self.assertIn("warehouse@flow-force.com", to)            # not on the WO himself, still gets it
+        body = to["warehouse@flow-force.com"].alternatives[0][0]
+        self.assertIn("You are responsible for informing these team members", body)
+        self.assertIn("Heri Setiwan: Stage", body)
+        self.assertIn("David: Stage", body)
+        self.assertIn("esthie.engela@flow-force.com", to)
+        self.assertIn("For your records", to["esthie.engela@flow-force.com"].alternatives[0][0])
+        self.assertTrue(any(a[0].endswith(".pdf") for a in to["esthie.engela@flow-force.com"].attachments))

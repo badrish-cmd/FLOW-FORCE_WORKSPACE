@@ -418,7 +418,7 @@ def team_access(request):
         try:
             p = save_person(request.user, person_id=P.get("person_id") or None, name=P.get("name", ""),
                             designation=P.get("designation", ""), email=P.get("email", ""),
-                            delete=P.get("person_action") == "delete")
+                            delete=P.get("person_action") == "delete", responsible_id=P.get("responsible", ""))
             messages.success(request, f"{p.name} {'removed' if P.get('person_action') == 'delete' else 'saved'}.")
         except services.WorkOrderError as e:
             messages.error(request, str(e))
@@ -451,4 +451,5 @@ def team_access(request):
     rows.sort(key=lambda r: (0 if r["admin"] else 1 if r["level"] else 2, (r["user"].full_name or r["user"].email).lower()))
     from .models import WOPerson
     return render(request, "work_orders/access.html", _ctx(
-        request, people=WOPerson.objects.filter(is_active=True), rows=rows, q=q, changes=WorkOrderAccessChange.objects.select_related("user", "changed_by")[:30]))
+        request, people=WOPerson.objects.filter(is_active=True).select_related("responsible"),
+        all_employees=services.employees(), rows=rows, q=q, changes=WorkOrderAccessChange.objects.select_related("user", "changed_by")[:30]))

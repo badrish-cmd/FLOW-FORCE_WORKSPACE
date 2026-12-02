@@ -27,7 +27,7 @@ def png(name="photo.png", color=(200, 30, 30)):
 MEDIA = tempfile.mkdtemp(prefix="wo-test-")
 
 
-@override_settings(CELERY_TASK_ALWAYS_EAGER=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+@override_settings(WORK_ORDER_COPY_EMAILS=[], CELERY_TASK_ALWAYS_EAGER=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
                    MEDIA_ROOT=MEDIA)
 class WorkOrderTests(TestCase):
     @classmethod
