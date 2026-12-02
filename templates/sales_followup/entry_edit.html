@@ -2,7 +2,7 @@
 {% block title %}Edit follow-up - Sales Follow-up{% endblock %}
 {% block content %}
 <div class="mx-auto max-w-3xl">
-    <a href="{% url 'sales_followup:detail' fu.id %}" class="text-sm text-slate-500 hover:text-blue-600"><i class="fas fa-arrow-left mr-1"></i>{{ fu.zoho_number|default:fu.enquiry_no }}</a>
+    <a href="{% url 'sales_followup:detail' fu.id %}" class="text-sm text-slate-500 hover:text-blue-600"><i class="fas fa-arrow-left mr-1"></i>{{ fu.enquiry_no }}</a>
     <h1 class="mb-4 mt-1 text-2xl font-bold text-gray-900">Edit follow-up</h1>
     <form method="post" class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         {% csrf_token %}

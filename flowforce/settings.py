@@ -305,6 +305,13 @@ SITE_URL = os.getenv('SITE_URL', 'https://flowforceworkspace.cloud')
 # Vendor Enquiry Tracker emails (comma separated)
 VENDOR_ENQUIRY_UPLOAD_EMAILS = [e.strip() for e in os.getenv('VENDOR_ENQUIRY_UPLOAD_EMAILS', 'umapathi@flow-force.com').split(',') if e.strip()]
 WORK_ORDER_COPY_EMAILS = [e.strip() for e in os.getenv('WORK_ORDER_COPY_EMAILS', 'esthie.engela@flow-force.com').split(',') if e.strip()]
+
+# Sales Follow-up: Zoho CRM deals created on/after this date are pulled every day at 07:00 (FFI only)
+SALES_FOLLOWUP_DEALS_FROM = os.getenv('SALES_FOLLOWUP_DEALS_FROM', '2026-01-01')
+SALES_FOLLOWUP_CRM_COMPANIES = ['FFI']
+# Who to chase: quote not made yet / deal owned by "Marketing" (quote made -> the deal owner)
+SALES_FOLLOWUP_NO_QUOTE_CONTACTS = ['Uma sir', 'Priyanka']
+SALES_FOLLOWUP_MARKETING_CONTACTS = ['Adhika', 'Linda', 'Uma sir']  # info@flow-force.com, mktg@flow-force.com
 WORK_ORDER_TICK_EMAILS = [e.strip() for e in os.getenv('WORK_ORDER_TICK_EMAILS', 'automation@flow-force.com,operations@flow-force.com').split(',') if e.strip()]
 VENDOR_ENQUIRY_REMARK_EMAILS = [e.strip() for e in os.getenv('VENDOR_ENQUIRY_REMARK_EMAILS', 'automation@flow-force.com').split(',') if e.strip()]
 VENDOR_QUOTE_APPROVED_EXTRA_EMAILS = [e.strip() for e in os.getenv('VENDOR_QUOTE_APPROVED_EXTRA_EMAILS', 'sourcing@flow-force.com,automation@flow-force.com').split(',') if e.strip()]
@@ -417,6 +424,10 @@ CELERY_BEAT_SCHEDULE = {
     'scan-synology-ticket-folders': {
         'task': 'tickets.tasks.scan_synology_ticket_folders',
         'schedule': crontab(minute=f'*/{TICKETS_NAS_SCAN_MINUTES}'),  # Every N minutes
+    },
+    'sales-followup-crm-pull': {
+        'task': 'sales_followup.tasks.pull_crm_deals',
+        'schedule': crontab(hour=7, minute=0),  # 07:00 AM daily (IST)
     },
     'work-orders-overdue-alerts': {
         'task': 'work_orders.tasks.send_overdue_alerts',

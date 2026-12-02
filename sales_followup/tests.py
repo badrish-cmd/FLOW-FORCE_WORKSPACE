@@ -200,7 +200,7 @@ class FollowupZohoDeletedTests(SalesFollowupTests):
                         if hasattr(fu, "logs") else True)
         self.assertEqual(services.sync_all(), 0)    # stays cancelled, no churn
         self.login(self.chaithra)
-        self.assertContains(self.client.get(reverse("sales_followup:list") + "?view=all"), "Deleted in Zoho")
+        self.assertContains(self.client.get(reverse("sales_followup:list") + "?view=all"), "deleted in Zoho")
         self.assertContains(self.client.get(reverse("sales_followup:detail", args=[fu.id])), "deleted in Zoho Books")
         QuoteRevision.objects.create(quote=self.quote, number=1, snapshot=self.rev.snapshot, created_by=self.admin,
                                      status=QuoteRevision.STATUS_APPROVED, decided_at=timezone.now(),
@@ -218,3 +218,160 @@ class FollowupZohoDeletedTests(SalesFollowupTests):
         fu.refresh_from_db()
         self.assertEqual(fu.status, SalesFollowup.STATUS_WON)
         self.assertTrue(fu.zoho_deleted)
+
+
+def _deal(i, enq, owner=("Eva", "Krisda", "eva@flow-force.com"), stage="Qualification", created="2026-11-20"):
+    return {"id": str(4700 + i), "Enquiry_reference_No": enq, "Deal_Name": f"Deal {i}",
+            "Account_Name.Account_Name": f"PT Customer {i}", "Owner.first_name": owner[0], "Owner.last_name": owner[1],
+            "Owner.email": owner[2], "Stage": stage, "Product_Group": "Equipment", "Sales_Referrel": None,
+            "Closing_Date": "2026-12-04", "Created_Time": f"{created}T10:00:00+05:30"}
+
+
+@override_settings(CELERY_TASK_ALWAYS_EAGER=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                   ZOHO_CLIENT_ID="id", ZOHO_CLIENT_SECRET="secret")
+class CrmDealsTests(TestCase):
+    def setUp(self):
+        from .models import CrmConnection
+        dept = Department.objects.create(name="SF3", slug="sf3")
+        mk = lambda e, role, n: EmployeeUser.objects.create_user(email=e, password="x", role=role, department=dept,
+                                                                 full_name=n, status="APPROVED")
+        self.admin = mk("ib@example.com", "ADMIN", "Badrish")
+        self.chaithra = mk("chaithra@example.com", "EMPLOYEE", "Chaithra")
+        services.set_access(self.chaithra, "USER", self.admin)
+        CrmConnection.objects.create(company="FFI", refresh_token="r", access_token="a", api_domain="https://x",
+                                     access_token_expires_at=timezone.now() + timedelta(hours=1))
+        self.vendor = Vendor.objects.create(name="DMN", code="DMN", currency="EUR", default_exchange_rate=18000)
+        # workspace quote, approved, for deal 1
+        self.quote, rev = workflow.create_quote(
+            enquiry_number="ENQ/2026/11/2801", customer_name="PT Customer 1", vendor=self.vendor,
+            vendor_quote_no="X1", quote_file=SimpleUploadedFile("q.pdf", b"%PDF"), user=self.admin)
+        QuoteRevision.objects.filter(pk=rev.pk).update(status=QuoteRevision.STATUS_APPROVED,
+                                                       decided_at=timezone.now(), zoho_estimate_number="FFI_26000301")
+        self.rev = rev
+        self.deals = [
+            _deal(1, "ENQ/2026/11/2801"),                                           # quote in workspace
+            _deal(2, "ENQ/2026/11/2802", owner=("Umapathi", "Umapathi", "umapathi@flow-force.com")),  # quote only in Books
+            _deal(3, "ENQ/2026/11/2803"),                                           # no quote
+            _deal(4, "ENQ/2026/11/2804", owner=("Marketing", "", "mktg@flow-force.com")),
+            _deal(5, "ENQ/2026/10/2700", stage="Closed Won", created="2026-10-01"),
+        ]
+        self.books = {"ENQ/2026/11/2802": ["FFI_26000302 (draft)"]}
+
+    def pull(self):
+        from . import crm
+        with mock.patch.object(crm, "fetch_deals", return_value=self.deals), \
+             mock.patch.object(crm, "fetch_books_quotes", return_value=self.books), \
+             mock.patch.object(crm, "fetch_deals_by_enquiry", return_value=[]):
+            return crm.pull("FFI")
+
+    def row(self, enq):
+        return SalesFollowup.objects.get(enquiry_no=enq)
+
+    def test_pull_builds_one_row_per_enquiry_with_quote_status_and_contacts(self):
+        msg = self.pull()
+        self.assertIn("5 deals", msg)
+        self.assertEqual(SalesFollowup.objects.count(), 5)
+        r1, r2, r3, r4, r5 = [self.row(e) for e in ("ENQ/2026/11/2801", "ENQ/2026/11/2802", "ENQ/2026/11/2803",
+                                                  "ENQ/2026/11/2804", "ENQ/2026/10/2700")]
+        self.assertTrue(r1.quote_made)
+        self.assertEqual(r1.quote, self.quote)
+        self.assertEqual(r1.quote_numbers, "FFI_26000301")
+        self.assertEqual(r1.owner_name, "Eva Krisda")
+        self.assertEqual(r1.follow_up_with, ["Eva Krisda"])
+        self.assertTrue(r2.quote_made)
+        self.assertEqual(r2.quote_numbers, "FFI_26000302 (draft)")
+        self.assertEqual(r2.follow_up_with, ["Umapathi Umapathi"])
+        self.assertFalse(r3.quote_made)
+        self.assertEqual(r3.follow_up_with, ["Uma sir", "Priyanka"])
+        self.assertEqual(r4.follow_up_with[0], "Adhika")
+        self.assertEqual(len(r4.follow_up_with), 3)
+        self.assertEqual(r5.status, SalesFollowup.STATUS_WON)
+        self.assertEqual(r3.next_followup_date, timezone.localdate())
+        # pulling again changes nothing
+        self.pull()
+        self.assertEqual(SalesFollowup.objects.count(), 5)
+
+    def test_existing_quote_row_adopted_with_its_followups(self):
+        services.sync_all()
+        fu = SalesFollowup.objects.get()
+        self.assertEqual(fu.crm_id, "")
+        services.add_entry(fu, {"contacted": "Esthie", "status": "REVIEWING"}, self.chaithra)
+        self.pull()
+        fu.refresh_from_db()
+        self.assertEqual(fu.crm_id, "4701")
+        self.assertEqual(fu.status, SalesFollowup.STATUS_REVIEWING)
+        self.assertEqual(fu.entries.count(), 1)
+        self.assertEqual(SalesFollowup.objects.filter(enquiry_no="ENQ/2026/11/2801").count(), 1)
+
+    def test_deal_closed_in_crm_and_removed(self):
+        self.pull()
+        self.deals[2]["Stage"] = "Closed Lost"
+        del self.deals[3]                    # Marketing deal deleted in CRM
+        self.pull()
+        r3 = self.row("ENQ/2026/11/2803")
+        self.assertEqual(r3.status, SalesFollowup.STATUS_LOST)
+        self.assertTrue(r3.logs.filter(message__contains="Closed Lost").exists())
+        r4 = self.row("ENQ/2026/11/2804")
+        self.assertTrue(r4.crm_removed)
+        self.assertEqual(r4.status, SalesFollowup.STATUS_CANCELLED)
+
+    def test_quote_deleted_in_zoho_moves_deal_back_to_not_made(self):
+        self.pull()
+        QuoteRevision.objects.filter(pk=self.rev.pk).update(zoho_deleted=True)
+        services.sync_quote(self.quote.id)
+        r1 = self.row("ENQ/2026/11/2801")
+        self.assertFalse(r1.quote_made)
+        self.assertTrue(r1.zoho_deleted)
+        self.assertEqual(r1.status, SalesFollowup.STATUS_WAITING)      # deal stays open
+        self.assertEqual(r1.follow_up_with, ["Uma sir", "Priyanka"])
+
+    def test_not_connected(self):
+        from . import crm
+        from .models import CrmConnection
+        CrmConnection.objects.filter(company="FFI").update(refresh_token="")
+        self.assertIn("not connected", crm.pull("FFI"))
+
+    def test_list_filters_sort_search(self):
+        self.pull()
+        self.client.force_login(self.chaithra)
+        url = reverse("sales_followup:list")
+        r = self.client.get(url)
+        self.assertEqual(r.context["page"].paginator.count, 4)          # open only
+        self.assertContains(r, "Uma sir")
+        r = self.client.get(url, {"quote": "not"})
+        self.assertEqual({f.enquiry_no for f in r.context["page"]}, {"ENQ/2026/11/2803", "ENQ/2026/11/2804"})
+        r = self.client.get(url, {"owner": "Umapathi Umapathi"})
+        self.assertEqual([f.enquiry_no for f in r.context["page"]], ["ENQ/2026/11/2802"])
+        r = self.client.get(url, {"view": "all", "stage": "Closed Won"})
+        self.assertEqual([f.enquiry_no for f in r.context["page"]], ["ENQ/2026/10/2700"])
+        r = self.client.get(url, {"q": "Customer 3"})
+        self.assertEqual([f.enquiry_no for f in r.context["page"]], ["ENQ/2026/11/2803"])
+        r = self.client.get(url, {"due": "today"})
+        self.assertEqual(r.context["page"].paginator.count, 4)     # new open deals are due today
+        r = self.client.get(url, {"sort": "customer", "dir": "desc"})
+        names = [f.customer_name for f in r.context["page"]]
+        self.assertEqual(names, sorted(names, reverse=True))
+        r = self.client.get(url, {"sort": "enquiry", "dir": "asc", "view": "all"})
+        self.assertEqual(r.context["page"][0].enquiry_no, "ENQ/2026/10/2700")
+        self.assertEqual(self.client.get(url, {"view": "noquote"}).context["page"].paginator.count, 2)
+
+    def test_detail_shows_who_to_follow_up(self):
+        self.pull()
+        self.client.force_login(self.chaithra)
+        r = self.client.get(reverse("sales_followup:detail", args=[self.row("ENQ/2026/11/2803").id]))
+        self.assertContains(r, "Follow up with <b>Uma sir, Priyanka</b>")
+        self.assertContains(r, "Quote not made")
+
+    def test_connect_uses_shared_callback(self):
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("sales_followup:crm_connect"))
+        self.assertIn("ZohoCRM.coql.READ", r["Location"])
+        state = self.client.session["zoho_oauth_state"]
+        from . import crm
+        with mock.patch.object(crm, "exchange_code") as ex, mock.patch("sales_followup.tasks.pull_crm_deals.delay") as d:
+            r = self.client.get(reverse("vendor_quotes:zoho_callback"), {"state": state, "code": "c"})
+        self.assertRedirects(r, reverse("sales_followup:access"), fetch_redirect_response=False)
+        ex.assert_called_once()
+        d.assert_called_once()
+        self.client.force_login(self.chaithra)
+        self.assertEqual(self.client.get(reverse("sales_followup:crm_connect")).status_code, 403)

@@ -4,9 +4,29 @@
 <div class="mx-auto max-w-6xl">
     <div class="mb-4">
         <h1 class="text-2xl font-bold text-gray-900">Team Access · Sales Follow-up</h1>
-        <p class="text-sm text-slate-500">Choose who can use Sales Follow-up. <b>User</b>: sees all approved quotes, records follow-ups, edits or deletes own entries. <b>Manager</b>: also the Monitoring page and can correct any entry. Admins and Super Admins always have full access.</p>
+        <p class="text-sm text-slate-500">Choose who can use Sales Follow-up. <b>User</b>: sees all enquiries, records follow-ups, edits or deletes own entries. <b>Manager</b>: also the Monitoring page and can correct any entry. Admins and Super Admins always have full access.</p>
     </div>
     {% with nav='access' %}{% include 'sales_followup/_nav.html' %}{% endwith %}
+
+    {% for c in crm_conns %}
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border {% if c.is_connected %}border-emerald-200 bg-emerald-50{% else %}border-amber-200 bg-amber-50{% endif %} p-4">
+        <div class="text-sm">
+            <div class="font-semibold text-slate-900"><i class="fas fa-handshake mr-1"></i>Zoho CRM ({{ c.company }}) · read-only</div>
+            {% if c.is_connected %}
+                <div class="text-slate-600">Connected {{ c.connected_at|date:"M j, Y" }}{% if c.connected_by %} by {{ c.connected_by.full_name|default:c.connected_by.email }}{% endif %}. Deals and Zoho Books quotes are read every day at 7:00 AM.</div>
+                {% if c.last_pull_at %}<div class="text-xs {% if c.last_pull_ok %}text-emerald-700{% else %}text-amber-700{% endif %}">Last read {{ c.last_pull_at|date:"M j, H:i" }}: {{ c.last_pull_message }}</div>{% endif %}
+            {% else %}
+                <div class="text-slate-600">Not connected. Click Connect and sign in with the Zoho account that has the {{ c.company }} CRM. The deals are then read straight away and every day at 7:00 AM.</div>
+                {% if not zoho_configured %}<div class="text-xs text-red-700">The Zoho API keys are not set on the server yet.</div>{% endif %}
+            {% endif %}
+        </div>
+        {% if c.is_connected %}
+        <form method="post" action="{% url 'sales_followup:crm_disconnect' %}" onsubmit="return confirm('Disconnect Zoho CRM?')">{% csrf_token %}<input type="hidden" name="company" value="{{ c.company }}"><button class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Disconnect</button></form>
+        {% else %}
+        <a href="{% url 'sales_followup:crm_connect' %}?company={{ c.company }}" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"><i class="fas fa-plug mr-1"></i>Connect Zoho CRM</a>
+        {% endif %}
+    </div>
+    {% endfor %}
 
     <form method="get" class="mb-4 flex gap-2">
         <div class="relative min-w-[260px] flex-1">

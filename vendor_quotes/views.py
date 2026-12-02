@@ -813,11 +813,15 @@ def zoho_connect(request):
     state = secrets.token_urlsafe(24)
     request.session["zoho_oauth_state"] = state
     request.session["zoho_oauth_company"] = clean(request.GET.get("company"))
+    request.session["zoho_oauth_kind"] = "books"
     return redirect(zoho.authorize_url(state))
 
 
 @login_required
 def zoho_callback(request):
+    if request.session.get("zoho_oauth_kind") == "crm":      # same redirect URI, started from Sales Follow-up
+        from sales_followup.views import crm_callback
+        return crm_callback(request)
     if (resp := _guard(request, approve=True)):
         return resp
     from .company import NAMES, using
