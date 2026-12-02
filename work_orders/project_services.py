@@ -174,12 +174,17 @@ def _set_lines(wo, lines):
 # ================================================================== draft editing
 
 def can_edit(user, wo):
-    return wo.is_project and base.can_edit(user, wo)
+    """Draft / sent back, and also while waiting for GM approval (creator, admins and the GM)."""
+    if not wo.is_project:
+        return False
+    if wo.status == WorkOrder.STATUS_IN_REVIEW:
+        return base.is_admin(user) or base.can_approve(user) or (base.can_create(user) and wo.created_by_id == user.id)
+    return base.can_edit(user, wo)
 
 
 def _need_edit(user, wo):
     if not can_edit(user, wo):
-        raise WorkOrderError("This can be changed only while the work order is a draft. "
+        raise WorkOrderError("This can be changed only before approval (draft or waiting for approval). "
                              "After approval, use Revise (it goes to the GM again).")
 
 

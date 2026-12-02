@@ -113,7 +113,7 @@ def create(request):
 def edit(request, pk):
     wo = _get(request, pk)
     if not ps.can_edit(request.user, wo):
-        messages.error(request, "This can be changed only while the work order is a draft. After approval use Revise.")
+        messages.error(request, "This can be changed only before approval. After approval use Revise.")
         return redirect("work_orders:detail", wo.pk)
     if request.method == "POST":
         data, lines = _header_post(request.POST)
@@ -166,7 +166,7 @@ def detail(request, wo):
         other_people=WOPerson.objects.filter(is_active=True), pick_people=ps.pick_people(),
         attachments=wo.attachments.select_related("uploaded_by"), notes_list=wo.progress_notes.select_related("author"),
         events=wo.events.select_related("user")[:80], revisions=wo.revisions.all(),
-        can_submit=editing, can_delete=services.can_delete(u, wo),
+        can_submit=editing and wo.is_editable, can_delete=services.can_delete(u, wo),
         can_decide=wo.status == WorkOrder.STATUS_IN_REVIEW and services.can_approve(u),
         can_work=services.can_work(u, wo), can_close=services.can_close(u, wo), is_admin=services.is_admin(u),
         can_spec=ps.can_edit_spec(u, wo), can_confirm=ps.can_confirm_spec(u, wo), can_docs=ps.can_manage_docs(u, wo),

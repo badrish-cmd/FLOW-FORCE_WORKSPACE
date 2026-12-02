@@ -708,3 +708,29 @@ class Round3Tests(WOBase):
         wo.refresh_from_db()
         self.assertEqual(wo.spec_status, WorkOrder.SPEC_CONFIRMED)
         self.assertEqual(wo.spec_customer_date, timezone.localdate())
+
+
+class EditWhileWaitingTests(WOBase):
+    def test_creator_admin_and_gm_can_edit_while_waiting_for_approval(self):
+        wo = self.create()
+        self.ready(wo)
+        services.submit(wo, self.creator)
+        wo.refresh_from_db()
+        self.assertEqual(wo.status, WorkOrder.STATUS_IN_REVIEW)
+        for u in (self.creator, self.admin, self.gm):
+            self.assertTrue(ps.can_edit(u, wo))
+        self.assertFalse(ps.can_edit(self.andi, wo))
+        ps.add_stage(wo, self.creator, {"name": "Extra check"})
+        self.login(self.gm)
+        self.client.post(reverse("work_orders:stage_update", args=[wo.id, wo.wo_stages.get(name="Extra check").id]),
+                         {"delete": "1"})
+        self.assertFalse(wo.wo_stages.filter(name="Extra check").exists())
+        r = self.client.get(reverse("work_orders:detail", args=[wo.id]))
+        self.assertContains(r, "Waiting for approval - you can still correct anything")
+        self.assertNotContains(r, "Send to GM")
+        self.assertEqual(self.client.get(reverse("work_orders:edit", args=[wo.id])).status_code, 200)
+        wo.refresh_from_db()
+        self.assertEqual(wo.status, WorkOrder.STATUS_IN_REVIEW)        # still waiting
+        services.approve(wo, self.gm)
+        wo.refresh_from_db()
+        self.assertFalse(ps.can_edit(self.creator, wo))                 # after approval: revision only

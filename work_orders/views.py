@@ -371,8 +371,9 @@ def wo_progress(request, pk):
 def attachment_update(request, pk, att_id):
     wo = _get(request, pk)
     a = get_object_or_404(Attachment, pk=att_id, work_order=wo)
-    if not services.can_edit(request.user, wo):
-        return _forbid("Files can be changed only while the work order is a draft.")
+    from .project_services import can_edit as project_can_edit
+    if not (services.can_edit(request.user, wo) or project_can_edit(request.user, wo)):
+        return _forbid("Files can be changed only before the work order is approved.")
     if request.POST.get("delete") == "1":
         name = a.filename
         a.file.delete(save=False)

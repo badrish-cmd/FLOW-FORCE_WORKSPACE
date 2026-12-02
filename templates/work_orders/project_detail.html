@@ -31,7 +31,8 @@
 
     {% if wo.status == 'SENT_BACK' and wo.gm_comment %}<div class="mb-4 rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900"><b>Sent back by GM:</b> {{ wo.gm_comment }}</div>{% endif %}
     {% if wo.status == 'DONE' %}<div class="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900"><i class="fas fa-flag-checkered mr-1"></i><b>Completed.</b> Every stage and item is ticked - waiting for the GM to close the work order.</div>{% endif %}
-    {% if editing %}<div class="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"><i class="fas fa-info-circle mr-1"></i>Draft: add or remove stages, departments, tasks and checklist points below. Pick a PIC for every department, then <b>Send to GM</b>.</div>{% endif %}
+    {% if editing and wo.status == 'IN_REVIEW' %}<div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><i class="fas fa-pen mr-1"></i>Waiting for approval - you can still correct anything below; the GM approves the latest version.</div>{% endif %}
+    {% if editing and wo.status != 'IN_REVIEW' %}<div class="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"><i class="fas fa-info-circle mr-1"></i>Draft: add or remove stages, departments, tasks and checklist points below. Pick a PIC for every department, then <b>Send to GM</b>.</div>{% endif %}
 
     {% if can_decide %}
     <div class="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4">
