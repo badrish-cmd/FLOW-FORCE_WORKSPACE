@@ -8,11 +8,11 @@ def get_accessible_tables(user):
     if not user.is_authenticated:
         return Table.objects.none()
 
+    # Inactive tables stay visible (marked "Inactive", read-only for non-admins).
     if user.role in ["SUPER_ADMIN", "ADMIN"]:
-        return Table.objects.filter(is_active=True)
+        return Table.objects.all()
 
-    # Base query for active tables
-    qs = Table.objects.filter(is_active=True)
+    qs = Table.objects.all()
 
     # For DEPARTMENT_ADMIN
     if user.role == "DEPARTMENT_ADMIN":
@@ -46,6 +46,11 @@ def get_accessible_tables(user):
     # Fallback
     return Table.objects.none()
 
+def is_read_only(user, table):
+    """An inactive table is read-only for everyone except Admins / Super Admins."""
+    return not table.is_active and getattr(user, "role", None) not in ["SUPER_ADMIN", "ADMIN"]
+
+
 def has_table_access(user, table, required_level="VIEW"):
     """
     Check if a user has a specific level of access to a Table.
@@ -56,6 +61,9 @@ def has_table_access(user, table, required_level="VIEW"):
 
     if user.role in ["SUPER_ADMIN", "ADMIN"]:
         return True
+
+    if required_level in ("EDIT", "ADMIN") and is_read_only(user, table):
+        return False
 
     # If the user is the owner/creator of the table
     if table.created_by == user:

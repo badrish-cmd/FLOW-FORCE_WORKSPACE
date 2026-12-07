@@ -262,7 +262,7 @@ def get_filtered_table_rows(table, query_params, user=None):
                     queryset = queryset.order_by('-task__due_date', '-id')
                 else:
                     queryset = queryset.order_by('task__due_date', 'id')
-        elif sort_by == 'follow_up_date' and table.job_type == 'SALES':
+        elif sort_by == 'follow_up_date' and table.job_type in ('SALES', 'PPIC'):
             from django.db.models import Max, DateField
             from django.db.models.functions import Coalesce
             queryset = queryset.annotate(
@@ -1064,7 +1064,7 @@ class RowViewSet(viewsets.ModelViewSet):
         if not task:
             from datetime import datetime
             due_date = None
-            date_cell = row.cells.filter(column__name__in=["DUE_DATE", "FOLLOW_UP_DATE", "RETURN_DATE", "DUE_DATE_FLOW_FORCE"]).first()
+            date_cell = row.cells.filter(column__name__in=["DUE_DATE", "FOLLOW_UP_DATE", "RETURN_DATE", "DUE_DATE_FLOW_FORCE", "VISIT_DATE"]).first()
             if date_cell and date_cell.value:
                 try:
                     due_date = datetime.strptime(str(date_cell.value).split("T")[0], "%Y-%m-%d").date()
@@ -1151,8 +1151,9 @@ def table_spreadsheet_view(request, table_id):
         return redirect("/")
     has_edit = has_table_access(request.user, table, "EDIT")
     has_admin = has_table_access(request.user, table, "ADMIN")
+    from .job_types import FOLLOW_UP_TYPES, reminder_column
     has_follow_up = (
-        table.job_type in ["SALES", "LIST_PID"] or
+        table.job_type in ["SALES", "LIST_PID", "PPIC", "SITE_VISIT"] or
         (table.department and table.department.name.lower() == "sales") or
         any(c.name.upper() in ["FOLLOW_UP_DATE", "FOLLOW-UP DATE", "FOLLOW - UP DATE"] for c in table.columns.all())
     )
@@ -1160,7 +1161,10 @@ def table_spreadsheet_view(request, table_id):
         "table": table,
         "has_edit_access": has_edit,
         "has_admin_access": has_admin,
-        "has_follow_up": has_follow_up
+        "has_follow_up": has_follow_up,
+        "is_follow_type": table.job_type in FOLLOW_UP_TYPES,
+        "reminder_col": reminder_column(table.job_type),
+        "table_inactive": not table.is_active,
     })
 
 @login_required
@@ -1199,6 +1203,17 @@ def table_list_view(request):
                     table=table, user=request.user, access_level="ADMIN"
                 )
                 messages.success(request, f"Table '{name}' created successfully.")
+            return redirect("tables:table_list")
+
+        elif action in ("inactivate", "activate"):
+            table_id = request.POST.get("table_id")
+            if not table_id or not str(table_id).isdigit():
+                messages.error(request, "Invalid table selected.")
+                return redirect("tables:table_list")
+            from .services.table_status import set_table_active
+            table = get_object_or_404(Table, id=table_id)
+            set_table_active(table, action == "activate", request.user)
+            messages.success(request, f"Table '{table.name}' is now {'active' if table.is_active else 'inactive'}.")
             return redirect("tables:table_list")
 
         elif action == "delete":
@@ -1260,10 +1275,10 @@ def table_list_view(request):
 
     # GET handling
     if is_admin:
-        tables = Table.objects.filter(is_active=True).prefetch_related('access_rules__user')
+        tables = Table.objects.select_related('status_changed_by').prefetch_related('access_rules__user').order_by('-is_active', '-created_at')
         employees = EmployeeUser.objects.filter(is_active=True).exclude(role="SUPER_ADMIN")
     else:
-        tables = get_accessible_tables(request.user)
+        tables = get_accessible_tables(request.user).select_related('status_changed_by').order_by('-is_active', '-created_at')
         employees = None
 
     return render(
@@ -1286,7 +1301,7 @@ def tables_analytics_dashboard(request):
     if request.user.role in ["SUPER_ADMIN", "ADMIN"]:
         tables = Table.objects.filter(is_active=True).select_related('department')
     else:
-        tables = get_accessible_tables(request.user).select_related('department')
+        tables = get_accessible_tables(request.user).filter(is_active=True).select_related('department')
 
     from django.db.models import Count, Q
     today = timezone.localdate()
@@ -1349,7 +1364,7 @@ def pid_dashboard_view(request):
     if request.user.role in ["SUPER_ADMIN", "ADMIN"]:
         pid_tables = Table.objects.filter(is_active=True, job_type="LIST_PID").select_related('department').prefetch_related('columns')
     else:
-        pid_tables = get_accessible_tables(request.user).filter(job_type="LIST_PID").select_related('department').prefetch_related('columns')
+        pid_tables = get_accessible_tables(request.user).filter(job_type="LIST_PID", is_active=True).select_related('department').prefetch_related('columns')
 
     pid_tables = list(pid_tables)
 

@@ -4,6 +4,12 @@
 {% block title %}{{ table.name }} - Flow-Force Workspace{% endblock %}
 
 {% block content %}
+    {% if table_inactive %}
+    <div class="mb-3 flex items-center gap-2 rounded-xl border border-slate-300 bg-slate-100 px-4 py-2.5 text-sm text-slate-700">
+        <span class="inline-flex items-center rounded-full bg-slate-300 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-700">Inactive</span>
+        This table is inactive{% if table.status_changed_by %} (by {{ table.status_changed_by.full_name|default:table.status_changed_by.email }}, {{ table.status_changed_at|date:"M d, Y" }}){% endif %}: {% if user.role in 'SUPER_ADMIN,ADMIN' %}only admins can edit it{% else %}read-only{% endif %}, and no reminder mails are sent. An admin can activate it again from the Tables page.
+    </div>
+    {% endif %}
     <!-- Toast Notification -->
     <div x-data="{ showToast: false, toastMessage: '' }"
          x-init="
@@ -664,7 +670,7 @@
                                         <i class="fas fa-caret-up text-[10px]" :class="sortBy === 'date' && sortDir === 'asc' ? 'text-blue-600 font-bold' : 'text-slate-300'"></i>
                                         <i class="fas fa-caret-down text-[10px] -mt-1" :class="sortBy === 'date' && sortDir === 'desc' ? 'text-blue-600 font-bold' : 'text-slate-300'"></i>
                                     </div>
-                                    {% elif col.name|upper == "DUE_DATE" or col.name|upper == "RETURN_DATE" or col.name|upper == "ISSUE_DATE" or col.name|upper == "DUE_DATE_FLOW_FORCE" or col.name|upper == "DUE_DATE_CUSTOMER" %}
+                                    {% elif col.name|upper == "DUE_DATE" or col.name|upper == "VISIT_DATE" or col.name|upper == "RETURN_DATE" or col.name|upper == "ISSUE_DATE" or col.name|upper == "DUE_DATE_FLOW_FORCE" or col.name|upper == "DUE_DATE_CUSTOMER" %}
                                     <div class="flex flex-col ml-1 cursor-pointer" @click.stop="toggleSort('due_date')" title="Sort by Date">
                                         <i class="fas fa-caret-up text-[10px]" :class="sortBy === 'due_date' && sortDir === 'asc' ? 'text-blue-600 font-bold' : 'text-slate-300'"></i>
                                         <i class="fas fa-caret-down text-[10px] -mt-1" :class="sortBy === 'due_date' && sortDir === 'desc' ? 'text-blue-600 font-bold' : 'text-slate-300'"></i>
@@ -815,7 +821,7 @@
                                            </template>
 
                                            <!-- Date Columns with Overdue Status -->
-                                           <template x-if="'{{ col.name }}' === 'DUE_DATE' || '{{ col.name }}' === 'FOLLOW_UP_DATE' || '{{ col.name }}' === 'RETURN_DATE' || '{{ col.name }}' === 'DUE_DATE_CUSTOMER' || '{{ col.name }}' === 'DUE_DATE_FLOW_FORCE'">
+                                           <template x-if="'{{ col.name }}' === 'DUE_DATE' || '{{ col.name }}' === 'VISIT_DATE' || '{{ col.name }}' === 'FOLLOW_UP_DATE' || '{{ col.name }}' === 'RETURN_DATE' || '{{ col.name }}' === 'DUE_DATE_CUSTOMER' || '{{ col.name }}' === 'DUE_DATE_FLOW_FORCE'">
                                                <span :class="isCellOverdue(row, {name: '{{ col.name }}', data_type: '{{ col.data_type }}'}) ? 'text-rose-600 font-bold bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-xs' : 'text-slate-700 text-xs font-medium'" x-text="getCellValue(row, '{{ col.name }}') || '-'"></span>
                                            </template>
 
@@ -852,7 +858,7 @@
                                            </template>
 
                                            <!-- Generic / Checkbox Columns -->
-                                           <template x-if="'{{ col.name }}' !== 'S_NO' && '{{ col.name }}' !== 'PID' && '{{ col.name }}' !== 'NEW_PID_NO' && !isJobColumn('{{ col.name }}') && '{{ col.name }}' !== 'TASK_NAME' && '{{ col.name }}' !== 'CUSTOMER_NAME' && '{{ col.name }}' !== 'TOOL_NAME' && '{{ col.name }}' !== 'COMPANY_NAME' && '{{ col.name }}' !== 'ENQUIRY_NO/QUOTATION_NO' && '{{ col.name }}' !== 'DUE_DATE' && '{{ col.name }}' !== 'FOLLOW_UP_DATE' && '{{ col.name }}' !== 'RETURN_DATE' && '{{ col.name }}' !== 'DUE_DATE_CUSTOMER' && '{{ col.name }}' !== 'DUE_DATE_FLOW_FORCE' && '{{ col.name }}' !== 'STATUS' && '{{ col.name }}' !== 'PROJECT' && '{{ col.name }}' !== 'PROJECT/SUPPLY' && '{{ col.name }}' !== 'PROJECT_SUPPLY' && !isMultilineColumn('{{ col.name }}')">
+                                           <template x-if="'{{ col.name }}' !== 'S_NO' && '{{ col.name }}' !== 'PID' && '{{ col.name }}' !== 'NEW_PID_NO' && !isJobColumn('{{ col.name }}') && '{{ col.name }}' !== 'TASK_NAME' && '{{ col.name }}' !== 'CUSTOMER_NAME' && '{{ col.name }}' !== 'TOOL_NAME' && '{{ col.name }}' !== 'COMPANY_NAME' && '{{ col.name }}' !== 'ENQUIRY_NO/QUOTATION_NO' && '{{ col.name }}' !== 'DUE_DATE' && '{{ col.name }}' !== 'FOLLOW_UP_DATE' && '{{ col.name }}' !== 'VISIT_DATE' && '{{ col.name }}' !== 'RETURN_DATE' && '{{ col.name }}' !== 'DUE_DATE_CUSTOMER' && '{{ col.name }}' !== 'DUE_DATE_FLOW_FORCE' && '{{ col.name }}' !== 'STATUS' && '{{ col.name }}' !== 'PROJECT' && '{{ col.name }}' !== 'PROJECT/SUPPLY' && '{{ col.name }}' !== 'PROJECT_SUPPLY' && !isMultilineColumn('{{ col.name }}')">
                                                <div class="w-full">
                                                    <template x-if="'{{ col.data_type }}' === 'CHECKBOX'">
                                                        <input type="checkbox" 
@@ -994,15 +1000,15 @@
                               {% elif col.name == 'TASK_NAME' or col.name == 'CUSTOMER_NAME' or col.name == 'TOOL_NAME' or col.name == 'ENQUIRY_NO' or col.name == 'ENQUIRY_NO/QUOTATION_NO' %}
                                   {% if col.data_type == 'DROPDOWN' %}
                                       <select x-model="newRowCells['{{ col.name }}']" class="w-full bg-white border border-[#D1D5DB] hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-slate-900 rounded-lg p-1.5 text-xs outline-none shadow-2xs transition-all font-medium">
-                                          <option value="">-- Select {% if table.job_type == 'SALES' %}Customer Name{% elif table.job_type == 'LIST_PID' %}Enquiry No{% elif table.job_type == 'LOGS' %}Tool Name{% else %}Task Name{% endif %} --</option>
+                                          <option value="">-- Select {% if is_follow_type %}Customer Name{% elif table.job_type == 'LIST_PID' %}Enquiry No{% elif table.job_type == 'LOGS' %}Tool Name{% else %}Task Name{% endif %} --</option>
                                           <template x-for="opt in '{{ col.options|default:""|escapejs }}'.split(',').map(s => s.trim()).filter(Boolean)" :key="opt">
                                               <option :value="opt" x-text="opt"></option>
                                           </template>
                                       </select>
                                   {% else %}
-                                      <input type="text" x-model="newRowCells['{{ col.name }}']" placeholder="{% if table.job_type == 'SALES' %}Customer Name{% elif table.job_type == 'LIST_PID' %}Enquiry No{% elif table.job_type == 'LOGS' %}Tool Name{% else %}Task Name{% endif %}{% if table.job_type != 'PERSONAL' %} (Required){% endif %}" class="w-full bg-white border border-[#D1D5DB] hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-slate-900 rounded-lg p-1.5 text-xs outline-none shadow-2xs transition-all font-medium">
+                                      <input type="text" x-model="newRowCells['{{ col.name }}']" placeholder="{% if is_follow_type %}Customer Name{% elif table.job_type == 'LIST_PID' %}Enquiry No{% elif table.job_type == 'LOGS' %}Tool Name{% else %}Task Name{% endif %}{% if table.job_type != 'PERSONAL' %} (Required){% endif %}" class="w-full bg-white border border-[#D1D5DB] hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-slate-900 rounded-lg p-1.5 text-xs outline-none shadow-2xs transition-all font-medium">
                                   {% endif %}
-                              {% elif col.name == 'DUE_DATE' or col.name == 'FOLLOW_UP_DATE' or col.name == 'RETURN_DATE' or col.name == 'ISSUE_DATE' or col.name == 'DUE_DATE_FLOW_FORCE' or col.name == 'DUE_DATE_CUSTOMER' %}
+                              {% elif col.name == 'DUE_DATE' or col.name == 'VISIT_DATE' or col.name == 'FOLLOW_UP_DATE' or col.name == 'RETURN_DATE' or col.name == 'ISSUE_DATE' or col.name == 'DUE_DATE_FLOW_FORCE' or col.name == 'DUE_DATE_CUSTOMER' %}
                                   <input type="date" x-model="newRowCells['{{ col.name }}']" class="w-full bg-white border border-[#D1D5DB] hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-slate-900 rounded-lg p-1.5 text-xs outline-none shadow-2xs transition-all font-medium">
                               {% elif col.name == 'DATE' %}
                                   <div class="px-2 py-1 text-slate-400 text-xs italic">Auto</div>
@@ -2074,9 +2080,9 @@
             editingRowValues: {},
 
             // Inline row input fields holder
-            newRowCells: ('{{ table.job_type }}' === 'SALES') ? {
+            newRowCells: ('{{ is_follow_type }}' === 'True') ? {
                 CUSTOMER_NAME: '',
-                FOLLOW_UP_DATE: ''
+                '{{ reminder_col }}': ''
             } : ('{{ table.job_type }}' === 'LOGS') ? {
                 TOOL_NAME: '',
                 RETURN_DATE: '',
@@ -2292,10 +2298,10 @@ comments: [],
             },
 
             getDueOrFollowUpDate(row) {
-                const isSales = '{{ table.job_type }}' === 'SALES';
+                const isSales = '{{ is_follow_type }}' === 'True';
                 const isListPid = '{{ table.job_type }}' === 'LIST_PID';
                 if (isSales) {
-                    return this.getCellValue(row, 'FOLLOW_UP_DATE');
+                    return this.getCellValue(row, '{{ reminder_col }}');
                 } else if (isListPid) {
                     return this.getCellValue(row, 'DUE_DATE_FLOW_FORCE') || this.getCellValue(row, 'DUE_DATE_CUSTOMER');
                 } else {
@@ -3298,7 +3304,7 @@ comments: [],
 
             async submitInlineRow() {
                 if (this.isSubmittingRow) return;
-                const isSales = '{{ table.job_type }}' === 'SALES';
+                const isSales = '{{ is_follow_type }}' === 'True';   // SALES, PPIC, Engineer Site Visit
                 const isListPid = '{{ table.job_type }}' === 'LIST_PID';
                 const isPersonal = '{{ table.job_type }}' === 'PERSONAL';
                 const isLogs = '{{ table.job_type }}' === 'LOGS';
@@ -3312,7 +3318,7 @@ comments: [],
                     }
                 }
                 const nameVal = isSales ? this.newRowCells.CUSTOMER_NAME : (isListPid ? (this.newRowCells['ENQUIRY_NO/QUOTATION_NO'] || this.newRowCells.ENQUIRY_NO) : (isLogs ? this.newRowCells.TOOL_NAME : this.newRowCells.TASK_NAME));
-                const dateVal = isSales ? this.newRowCells.FOLLOW_UP_DATE : (isListPid ? this.newRowCells.DUE_DATE_FLOW_FORCE : (isLogs ? (this.newRowCells.RETURN_DATE || this.newRowCells.ISSUE_DATE || this.newRowCells.DUE_DATE) : this.newRowCells.DUE_DATE));
+                const dateVal = isSales ? this.newRowCells['{{ reminder_col }}'] : (isListPid ? this.newRowCells.DUE_DATE_FLOW_FORCE : (isLogs ? (this.newRowCells.RETURN_DATE || this.newRowCells.ISSUE_DATE || this.newRowCells.DUE_DATE) : this.newRowCells.DUE_DATE));
                 
                 let isInvalid = false;
                 if (isSales) {
@@ -3329,7 +3335,7 @@ comments: [],
 
                 if (isInvalid) {
                     if (isSales) {
-                        alert("Customer Name and Follow-up Date are mandatory fields.");
+                        alert("Customer Name and {% if reminder_col == 'VISIT_DATE' %}Visit Date{% else %}Follow-up Date{% endif %} are mandatory fields.");
                     } else if (isLogs) {
                         alert("Tool Name is a mandatory field.");
                     } else if (isListPid) {
@@ -3366,7 +3372,7 @@ comments: [],
                         if (isSales) {
                             this.newRowCells = {
                                 CUSTOMER_NAME: '',
-                                FOLLOW_UP_DATE: ''
+                                '{{ reminder_col }}': ''
                             };
                         } else if (isLogs) {
                             this.newRowCells = {
@@ -4065,7 +4071,7 @@ comments: [],
                 const isListPid = '{{ table.job_type }}' === 'LIST_PID';
                 const isLogs = '{{ table.job_type }}' === 'LOGS';
                 this.activeTaskName = isSales ? (this.getCellValue(row, 'CUSTOMER_NAME') || this.getCellValue(row, 'TASK_NAME') || 'Sales Record') : (isListPid ? (this.getCellValue(row, 'ENQUIRY_NO') || this.getCellValue(row, 'PID') || 'Unnamed') : (isLogs ? (this.getCellValue(row, 'TOOL_NAME') || 'Unnamed Tool') : this.getCellValue(row, 'TASK_NAME')));
-                this.activeTaskDueDate = isSales ? (this.getCellValue(row, 'FOLLOW_UP_DATE') || this.getCellValue(row, 'DUE_DATE')) : (isListPid ? (this.getCellValue(row, 'DUE_DATE_FLOW_FORCE') || this.getCellValue(row, 'DUE_DATE_CUSTOMER')) : (isLogs ? (this.getCellValue(row, 'RETURN_DATE') || this.getCellValue(row, 'DUE_DATE')) : this.getCellValue(row, 'DUE_DATE')));
+                this.activeTaskDueDate = isSales ? (this.getCellValue(row, 'FOLLOW_UP_DATE') || this.getCellValue(row, 'VISIT_DATE') || this.getCellValue(row, 'DUE_DATE')) : (isListPid ? (this.getCellValue(row, 'DUE_DATE_FLOW_FORCE') || this.getCellValue(row, 'DUE_DATE_CUSTOMER')) : (isLogs ? (this.getCellValue(row, 'RETURN_DATE') || this.getCellValue(row, 'DUE_DATE')) : this.getCellValue(row, 'DUE_DATE')));
                 this.activeTaskPriority = row.task_details ? row.task_details.priority : 'MEDIUM';
                 this.activeTaskStatus = row.task_details ? row.task_details.status : (this.isRowCompleted(row) ? 'COMPLETED' : 'PENDING');
                 this.activeDrawerTab = 'properties'; // Focus directly on Follow-up timeline & form

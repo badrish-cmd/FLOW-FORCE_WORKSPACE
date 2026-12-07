@@ -120,7 +120,7 @@ class Task(models.Model):
                             return c
                 return None
 
-            if job_type == "SALES":
+            if job_type in ("SALES", "PPIC", "SITE_VISIT"):
                 cell = find_cell(["CUSTOMER_NAME"]) or find_cell(["TASK_NAME"])
                 return cell.value if (cell and cell.value) else "Unnamed Task"
             elif job_type == "LIST_PID":
@@ -139,7 +139,7 @@ class Task(models.Model):
                 cell = find_cell(["TASK_NAME"])
                 return cell.value if (cell and cell.value) else "Unnamed Task"
 
-        if job_type == "SALES":
+        if job_type in ("SALES", "PPIC", "SITE_VISIT"):
             name_cell = self.row.cells.filter(column__name="CUSTOMER_NAME").first()
             if not name_cell:
                 name_cell = self.row.cells.filter(column__name="TASK_NAME").first()

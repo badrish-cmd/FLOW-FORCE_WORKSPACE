@@ -71,7 +71,7 @@ def global_context(request):
     unread_list.sort(key=lambda x: x["created_at"], reverse=True)
     read_list.sort(key=lambda x: x["created_at"], reverse=True)
 
-    sidebar_tables = get_accessible_tables(request.user).select_related('department')
+    sidebar_tables = get_accessible_tables(request.user).select_related('department').order_by('-is_active', '-created_at')
 
     from django.utils.functional import SimpleLazyObject
     from tasks.models import Announcement

@@ -21,9 +21,13 @@ class Table(models.Model):
     is_active = models.BooleanField(default=True)
     job_type = models.CharField(
         max_length=50,
-        choices=[("SALES", "Sales"), ("GENERAL", "General"), ("ENGINEER", "Engineer"), ("LIST_PID", "List PID"), ("PERSONAL", "Personal"), ("LOGS", "Logs")],
+        choices=[("SALES", "Sales"), ("GENERAL", "General"), ("ENGINEER", "Engineer"), ("LIST_PID", "List PID"), ("PERSONAL", "Personal"), ("LOGS", "Logs"), ("PPIC", "PPIC"), ("SITE_VISIT", "Engineer Site Visit")],
         default="GENERAL"
     )
+    status_changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+        help_text="Who last inactivated or activated the table")
+    status_changed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -38,6 +42,12 @@ class Table(models.Model):
         super().save(*args, **kwargs)
         if is_new:
             if self.job_type == "PERSONAL":
+                return
+            from .job_types import SYSTEM_COLUMNS
+            if self.job_type in SYSTEM_COLUMNS:
+                for pos, (name, dtype, mandatory, opts) in enumerate(SYSTEM_COLUMNS[self.job_type], 1):
+                    Column.objects.create(table=self, name=name, data_type=dtype, is_mandatory=mandatory,
+                                          is_system_column=True, position=pos, options=opts)
                 return
             # Create system columns dynamically based on job_type
             if self.job_type == "SALES":

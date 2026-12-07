@@ -70,6 +70,9 @@ class TaskViewSet(viewsets.ModelViewSet):
             return Response({"error": "Invalid status value"}, status=status.HTTP_400_BAD_REQUEST)
 
         # Permission check: must have edit access to the table OR be assigned to the task OR be department member
+        from tables.permissions import is_read_only
+        if is_read_only(request.user, task.row.table):
+            return Response({"error": "This table is inactive (read-only)"}, status=status.HTTP_403_FORBIDDEN)
         is_assigned = task.assigned_to.filter(id=request.user.id).exists()
         dept_match = bool(request.user.department and task.row.table.department == request.user.department)
         sales_match = bool(request.user.department and request.user.department.name.upper() == "SALES" and task.row.table.job_type == "SALES")
@@ -83,7 +86,7 @@ class TaskViewSet(viewsets.ModelViewSet):
         # Sync back to STATUS cell if such a column exists
         from tables.models import Column, CellValue
         status_col = Column.objects.filter(table=task.row.table, name__iexact="STATUS").first()
-        if status_col:
+        if status_col and task.row.table.job_type not in ("PPIC", "SITE_VISIT"):   # those keep their own STATUS list
             CellValue.objects.update_or_create(
                 row=task.row, column=status_col,
                 defaults={"value": new_status, "updated_by": request.user}
@@ -170,7 +173,10 @@ class TaskViewSet(viewsets.ModelViewSet):
         tables_updated = {}
         from tables.models import Column, CellValue
 
+        from tables.permissions import is_read_only
         for task in tasks:
+            if is_read_only(request.user, task.row.table):
+                continue
             is_assigned = task.assigned_to.filter(id=request.user.id).exists()
             if not (has_table_access(request.user, task.row.table, "EDIT") or (new_status == "COMPLETED" and is_assigned)):
                 continue
@@ -311,7 +317,10 @@ class TaskViewSet(viewsets.ModelViewSet):
         
         # Verify table has follow-up capability
         table = task.row.table
-        is_sales_or_pid = table.job_type in ["SALES", "LIST_PID"]
+        from tables.permissions import is_read_only
+        if is_read_only(request.user, table):
+            return Response({"error": "This table is inactive (read-only)"}, status=status.HTTP_403_FORBIDDEN)
+        is_sales_or_pid = table.job_type in ["SALES", "LIST_PID", "PPIC", "SITE_VISIT"]
         is_sales_dept = bool(table.department and table.department.name.lower() == "sales")
         has_follow_up_col = table.columns.filter(name__iexact="FOLLOW_UP_DATE").exists()
         if not (is_sales_or_pid or is_sales_dept or has_follow_up_col):
@@ -388,6 +397,14 @@ class TaskViewSet(viewsets.ModelViewSet):
                 defaults={"value": next_follow_up_date.isoformat(), "updated_by": request.user}
             )
             
+        # Engineer Site Visit: the next date moves the visit date (it drives the reminders)
+        visit_col = Column.objects.filter(table=task.row.table, name__iexact="VISIT_DATE").first()
+        if visit_col and task.row.table.job_type == "SITE_VISIT" and is_continuing and next_follow_up_date:
+            CellValue.objects.update_or_create(
+                row=task.row, column=visit_col,
+                defaults={"value": next_follow_up_date.isoformat(), "updated_by": request.user}
+            )
+
         # Sync next follow up date to DUE_DATE_FLOW_FORCE column if continuing
         flow_force_col = Column.objects.filter(table=task.row.table, name__iexact="DUE_DATE_FLOW_FORCE").first()
         if flow_force_col and is_continuing and next_follow_up_date:

@@ -1,4 +1,5 @@
 import datetime
+from tables.job_types import COMPLETED_STATUSES, DUE_DATE_COLUMNS
 from django.db import transaction
 from django.db.models import Q
 
@@ -57,6 +58,9 @@ class RowMutationService:
             is_assigned = task.assigned_to.filter(id=user.id).exists()
 
         if check_permissions:
+            from tables.permissions import is_read_only
+            if is_read_only(user, table):
+                raise RowPermissionDeniedError("This table is inactive (read-only)")
             if not (has_table_access(user, table, "EDIT") or is_assigned):
                 raise RowPermissionDeniedError("No edit access to this table or task row")
 
@@ -114,7 +118,7 @@ class RowMutationService:
                             except ValueError:
                                 pass
                     else:
-                        if column.name in ["DUE_DATE", "FOLLOW_UP_DATE", "RETURN_DATE", "DUE_DATE_FLOW_FORCE", "DUE_DATE_CUSTOMER"] or (is_general and column.data_type == "DATE"):
+                        if column.name in DUE_DATE_COLUMNS or (is_general and column.data_type == "DATE"):
                             try:
                                 new_date = datetime.datetime.strptime(str(value).split("T")[0], "%Y-%m-%d").date()
                             except ValueError:
@@ -137,7 +141,7 @@ class RowMutationService:
                 task = getattr(row, "task", None)
                 if task:
                     val_upper = str(value).upper().strip().replace(" ", "_")
-                    if val_upper in ["COMPLETE", "COMPLETED", "RETURNED"]:
+                    if val_upper in ["COMPLETE", "COMPLETED", "RETURNED"] or val_upper in COMPLETED_STATUSES.get(table.job_type, []):
                         val_upper = "COMPLETED"
                     elif val_upper in ["NOT_RETURNED", "NOT RETURNED", "PENDING"]:
                         val_upper = "PENDING"

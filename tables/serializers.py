@@ -129,7 +129,7 @@ class RowSerializer(serializers.ModelSerializer):
                 from tasks.models import Task
                 from datetime import datetime
                 due_date = None
-                date_cell = obj.cells.filter(column__name__in=["DUE_DATE", "FOLLOW_UP_DATE", "RETURN_DATE", "DUE_DATE_FLOW_FORCE"]).first()
+                date_cell = obj.cells.filter(column__name__in=["DUE_DATE", "FOLLOW_UP_DATE", "RETURN_DATE", "DUE_DATE_FLOW_FORCE", "VISIT_DATE"]).first()
                 if date_cell and date_cell.value:
                     try:
                         due_date = datetime.strptime(str(date_cell.value).split("T")[0], "%Y-%m-%d").date()
@@ -190,7 +190,9 @@ class TableSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Table
-        fields = ["id", "name", "description", "created_by", "created_by_detail", "department", "department_detail", "is_active", "job_type", "created_at", "updated_at", "columns"]
+        fields = ["id", "name", "description", "created_by", "created_by_detail", "department", "department_detail", "is_active", "status_changed_by", "status_changed_at", "job_type", "created_at", "updated_at", "columns"]
+        # Inactivate / Activate goes through the admin-only buttons on the Tables page.
+        read_only_fields = ["is_active", "status_changed_by", "status_changed_at"]
 
 class TableAccessSerializer(serializers.ModelSerializer):
     user_detail = UserMinSerializer(source="user", read_only=True)

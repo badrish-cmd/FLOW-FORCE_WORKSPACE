@@ -212,7 +212,7 @@ def send_initial_mail(task_id):
     except Task.DoesNotExist:
         return
 
-    if task.row.table.job_type == "PERSONAL":
+    if task.row.table.job_type == "PERSONAL" or not task.row.table.is_active:
         return
 
     is_list_pid = task.row.table.job_type == "LIST_PID"
@@ -309,7 +309,7 @@ def send_daily_alert_mails():
         status__in=['COMPLETED', 'APPROVED']
     ).exclude(
         row__table__job_type='PERSONAL'
-    ).select_related('row', 'row__table', 'assigned_by').prefetch_related('assigned_to', 'row__cells', 'row__cells__column')
+    ).filter(row__table__is_active=True).select_related('row', 'row__table', 'assigned_by').prefetch_related('assigned_to', 'row__cells', 'row__cells__column')
 
     # Group tasks by assigned employee
     employee_tasks = {}
@@ -364,7 +364,7 @@ def send_daily_alert_mails():
     for employee, tasks_list in employee_tasks.items():
         tasks_to_alert = []
         for task, due_reasons in tasks_list:
-            is_sales = task.row.table.job_type == "SALES"
+            is_sales = task.row.table.job_type in ("SALES", "PPIC", "SITE_VISIT")
             is_list_pid = task.row.table.job_type == "LIST_PID"
             
             if is_sales or is_list_pid:
@@ -423,7 +423,7 @@ def send_daily_alert_mails():
         # 2. Build consolidated email log details
         task_items = []
         for task, due_reasons in tasks_to_alert:
-            is_sales = task.row.table.job_type == "SALES"
+            is_sales = task.row.table.job_type in ("SALES", "PPIC", "SITE_VISIT")
             is_list_pid = task.row.table.job_type == "LIST_PID"
             site_url = getattr(settings, 'SITE_URL', 'https://flowforceworkspace.cloud')
             task_link = f"{site_url}/tables/{task.row.table_id}/?open_task_id={task.id}"
@@ -596,7 +596,7 @@ def send_alert_mail(task_id):
     except Task.DoesNotExist:
         return
 
-    if task.row.table.job_type == "PERSONAL":
+    if task.row.table.job_type == "PERSONAL" or not task.row.table.is_active:
         return
 
     # Do not send if task is completed or approved
@@ -654,7 +654,7 @@ def send_alert_mail(task_id):
         if employee.role in ["ADMIN", "SUPER_ADMIN"] and not is_list_pid:
             continue
 
-        is_sales = task.row.table.job_type == "SALES"
+        is_sales = task.row.table.job_type in ("SALES", "PPIC", "SITE_VISIT")
         
         # If it is sales or list_pid, check if ALERT_MAIL has already been logged today.
         if is_sales or is_list_pid:
@@ -831,7 +831,7 @@ def check_overdue_escalations():
     Aggregated for each table the employee has access to and sent accordingly.
     """
     today = timezone.localdate()
-    all_overdue = Task.objects.filter(due_date__lt=today).exclude(status__in=['COMPLETED', 'APPROVED']).exclude(row__table__job_type='PERSONAL').select_related('row', 'row__table', 'row__table__department').prefetch_related('assigned_to')
+    all_overdue = Task.objects.filter(due_date__lt=today, row__table__is_active=True).exclude(status__in=['COMPLETED', 'APPROVED']).exclude(row__table__job_type='PERSONAL').select_related('row', 'row__table', 'row__table__department').prefetch_related('assigned_to')
 
     overdue_6d_tasks = []
     overdue_1d_tasks = []

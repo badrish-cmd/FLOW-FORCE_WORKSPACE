@@ -41,6 +41,8 @@ class RowService:
         assigned_to_ids = assigned_to_ids or []
 
         is_sales = table.job_type == "SALES"
+        from tables.job_types import reminder_column
+        is_follow_up_type = table.job_type in ("PPIC", "SITE_VISIT")   # SALES-like, own date column
         is_list_pid = table.job_type == "LIST_PID"
         is_personal = table.job_type == "PERSONAL"
         is_logs = table.job_type == "LOGS"
@@ -51,6 +53,11 @@ class RowService:
             due_date_str = cells_data.get("FOLLOW_UP_DATE")
             task_name = cells_data.get("CUSTOMER_NAME")
             date_field_name = "FOLLOW_UP_DATE"
+            name_field_name = "CUSTOMER_NAME"
+        elif is_follow_up_type:
+            date_field_name = reminder_column(table.job_type)
+            due_date_str = cells_data.get(date_field_name)
+            task_name = cells_data.get("CUSTOMER_NAME")
             name_field_name = "CUSTOMER_NAME"
         elif is_list_pid:
             due_date_str = cells_data.get("DUE_DATE_FLOW_FORCE") or cells_data.get("DUE_DATE_CUSTOMER")
@@ -132,6 +139,15 @@ class RowService:
                 "S_NO": s_no,
                 "DATE": timezone.localdate().isoformat(),
                 "FOLLOW_UP_DATE": due_date.isoformat() if due_date else None,
+                "CUSTOMER_NAME": task_name,
+                "INITIAL_MAIL": "NO",
+                "ALERT_MAIL": "NO"
+            }
+        elif is_follow_up_type:
+            cell_values = {
+                "S_NO": s_no,
+                "DATE": cells_data.get("DATE") or timezone.localdate().isoformat(),
+                date_field_name: due_date.isoformat() if due_date else None,
                 "CUSTOMER_NAME": task_name,
                 "INITIAL_MAIL": "NO",
                 "ALERT_MAIL": "NO"
