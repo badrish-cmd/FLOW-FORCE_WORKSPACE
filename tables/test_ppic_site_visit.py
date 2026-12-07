@@ -16,8 +16,7 @@ from .services.table_status import set_table_active
 
 User = get_user_model()
 
-PPIC = ["S_NO", "DATE", "PID", "CUSTOMER_NAME", "PROJECT_DESCRIPTION", "PLAN_START_DATE", "PLAN_END_DATE",
-        "FOLLOW_UP_DATE", "PIC", "SITE_VISIT", "DOCUMENTATION", "STATUS", "REMARKS", "INITIAL_MAIL", "ALERT_MAIL"]
+PPIC = ["S_NO", "DATE", "PID", "TASK_NAME", "FOLLOW_UP_DATE", "STATUS", "REMARKS", "INITIAL_MAIL", "ALERT_MAIL"]
 SITE = ["S_NO", "DATE", "PID", "CUSTOMER_NAME", "SITE_LOCATION", "SALES_PIC", "VISIT_TEAM", "VISIT_DATE",
         "VISIT_TIME", "VISIT_PURPOSE", "WORK_DONE", "PENDING_ACTION", "NEXT_VISIT_DATE", "STATUS", "REMARKS",
         "INITIAL_MAIL", "ALERT_MAIL"]
@@ -45,17 +44,14 @@ class NewTypeColumnsTests(Base):
     def test_ppic_columns(self):
         cols = self.cols(self.make("PPIC"))
         self.assertEqual([c.name for c in cols], PPIC)
-        self.assertEqual([c.position for c in cols], list(range(1, 16)))
+        self.assertEqual([c.position for c in cols], list(range(1, 10)))
         by = {c.name: c for c in cols}
-        self.assertEqual(by["PIC"].data_type, "USER")
-        for n in ("DATE", "PLAN_START_DATE", "PLAN_END_DATE", "FOLLOW_UP_DATE"):
-            self.assertEqual(by[n].data_type, "DATE")
-        self.assertEqual(by["SITE_VISIT"].options, "Not required,Planned,Done")
-        self.assertEqual(by["DOCUMENTATION"].options, "Pending,In progress,Completed")
+        self.assertEqual(by["FOLLOW_UP_DATE"].data_type, "DATE")
         self.assertEqual(by["STATUS"].options, "Planning,In progress,On hold,Completed")
+        self.assertEqual(sum(1 for c in cols if c.name == "STATUS"), 1)
         self.assertTrue(all(c.is_system_column for c in cols))
         self.assertEqual({c.name for c in cols if c.is_mandatory},
-                         {"S_NO", "DATE", "CUSTOMER_NAME", "FOLLOW_UP_DATE", "INITIAL_MAIL", "ALERT_MAIL"})
+                         {"S_NO", "DATE", "TASK_NAME", "FOLLOW_UP_DATE", "INITIAL_MAIL", "ALERT_MAIL"})
 
     def test_site_visit_columns(self):
         cols = self.cols(self.make("SITE_VISIT"))
@@ -70,17 +66,17 @@ class NewTypeColumnsTests(Base):
 
     def test_extra_columns_can_be_added(self):
         t = self.make("PPIC")
-        Column.objects.create(table=t, name="BUDGET", data_type="NUMBER", position=16)
-        self.assertEqual(t.columns.count(), 16)
+        Column.objects.create(table=t, name="BUDGET", data_type="NUMBER", position=10)
+        self.assertEqual(t.columns.count(), 10)
 
     def test_reminder_date_drives_task(self):
         ppic = self.make("PPIC")
-        row = RowService.create_row(ppic, self.admin, {"CUSTOMER_NAME": "PT Givaudan", "FOLLOW_UP_DATE": "2026-12-20",
+        row = RowService.create_row(ppic, self.admin, {"TASK_NAME": "Fabrication drawings", "FOLLOW_UP_DATE": "2026-12-20",
                                                        "PID": "1937", "STATUS": "Planning"})
         self.assertEqual(row.task.due_date, datetime.date(2026, 12, 20))
-        self.assertEqual(row.task.task_name, "PT Givaudan")
+        self.assertEqual(row.task.task_name, "Fabrication drawings")
         with self.assertRaises(RowCreationValidationError):
-            RowService.create_row(ppic, self.admin, {"CUSTOMER_NAME": "No date"})
+            RowService.create_row(ppic, self.admin, {"TASK_NAME": "No date"})
 
         site = self.make("SITE_VISIT")
         row = RowService.create_row(site, self.admin, {"CUSTOMER_NAME": "PT Firmenich", "VISIT_DATE": "2026-12-15",
@@ -105,7 +101,7 @@ class InactiveTableTests(Base):
     def setUp(self):
         super().setUp()
         self.table = self.make("PPIC", "PPIC Projects")
-        self.row = RowService.create_row(self.table, self.admin, {"CUSTOMER_NAME": "PT A",
+        self.row = RowService.create_row(self.table, self.admin, {"TASK_NAME": "Task A",
                                                                   "FOLLOW_UP_DATE": timezone.localdate().isoformat()})
         self.row.task.assigned_to.set([self.emp])
         Task.objects.filter(pk=self.row.task.pk).update(alert_mail_sent=False)
@@ -162,3 +158,18 @@ class InactiveTableTests(Base):
         self.client.post(reverse("tables:table_list"), {"action": "inactivate", "table_id": self.table.id})
         self.table.refresh_from_db()
         self.assertTrue(self.table.is_active)
+
+
+class SimplifyPpicMigrationTests(Base):
+    def test_old_15_column_table_is_reshaped(self):
+        import importlib
+        from django.apps import apps
+        t = self.make("PPIC")
+        t.columns.all().delete()
+        old = ["S_NO", "DATE", "PID", "CUSTOMER_NAME", "PROJECT_DESCRIPTION", "PLAN_START_DATE", "PLAN_END_DATE",
+               "FOLLOW_UP_DATE", "PIC", "SITE_VISIT", "DOCUMENTATION", "STATUS", "REMARKS", "INITIAL_MAIL", "ALERT_MAIL"]
+        for i, n in enumerate(old, 1):
+            Column.objects.create(table=t, name=n, data_type="TEXT", position=i, is_system_column=True)
+        Column.objects.create(table=t, name="MY_EXTRA", data_type="TEXT", position=16)
+        importlib.import_module("tables.migrations.0018_simplify_ppic_columns").simplify(apps, None)
+        self.assertEqual([c.name for c in t.columns.order_by("position")], PPIC + ["MY_EXTRA"])

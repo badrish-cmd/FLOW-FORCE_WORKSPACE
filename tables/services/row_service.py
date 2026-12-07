@@ -41,7 +41,7 @@ class RowService:
         assigned_to_ids = assigned_to_ids or []
 
         is_sales = table.job_type == "SALES"
-        from tables.job_types import reminder_column
+        from tables.job_types import name_column, reminder_column
         is_follow_up_type = table.job_type in ("PPIC", "SITE_VISIT")   # SALES-like, own date column
         is_list_pid = table.job_type == "LIST_PID"
         is_personal = table.job_type == "PERSONAL"
@@ -57,8 +57,8 @@ class RowService:
         elif is_follow_up_type:
             date_field_name = reminder_column(table.job_type)
             due_date_str = cells_data.get(date_field_name)
-            task_name = cells_data.get("CUSTOMER_NAME")
-            name_field_name = "CUSTOMER_NAME"
+            name_field_name = name_column(table.job_type)
+            task_name = cells_data.get(name_field_name)
         elif is_list_pid:
             due_date_str = cells_data.get("DUE_DATE_FLOW_FORCE") or cells_data.get("DUE_DATE_CUSTOMER")
             task_name = (cells_data.get("ENQUIRY_NO/QUOTATION_NO") or cells_data.get("ENQUIRY_NO")
@@ -148,7 +148,7 @@ class RowService:
                 "S_NO": s_no,
                 "DATE": cells_data.get("DATE") or timezone.localdate().isoformat(),
                 date_field_name: due_date.isoformat() if due_date else None,
-                "CUSTOMER_NAME": task_name,
+                name_field_name: task_name,
                 "INITIAL_MAIL": "NO",
                 "ALERT_MAIL": "NO"
             }

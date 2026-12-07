@@ -19,6 +19,14 @@ DUE_DATE_COLUMNS = ["DUE_DATE", "FOLLOW_UP_DATE", "RETURN_DATE", "DUE_DATE_FLOW_
 COMPLETED_STATUSES = {"SITE_VISIT": ["CLOSED"]}
 
 
+# The column that names a row (task name in mails and lists).
+NAME_COLUMN = {"SALES": "CUSTOMER_NAME", "SITE_VISIT": "CUSTOMER_NAME", "PPIC": "TASK_NAME"}
+
+
+def name_column(job_type):
+    return NAME_COLUMN.get(job_type, "TASK_NAME")
+
+
 def reminder_column(job_type):
     return REMINDER_DATE_COLUMN.get(job_type, "DUE_DATE")
 
@@ -26,18 +34,13 @@ def reminder_column(job_type):
 # (name, data_type, mandatory, dropdown options). Mandatory follows SALES: number, dates that drive the
 # row, customer and the two mail flags.
 SYSTEM_COLUMNS = {
+    # Kept simple on request: task list with a follow-up date (Linda's PPIC).
     "PPIC": [
         ("S_NO", "NUMBER", True, None),
         ("DATE", "DATE", True, None),
         ("PID", "TEXT", False, None),
-        ("CUSTOMER_NAME", "TEXT", True, None),
-        ("PROJECT_DESCRIPTION", "TEXT", False, None),
-        ("PLAN_START_DATE", "DATE", False, None),
-        ("PLAN_END_DATE", "DATE", False, None),
+        ("TASK_NAME", "TEXT", True, None),
         ("FOLLOW_UP_DATE", "DATE", True, None),
-        ("PIC", "USER", False, None),
-        ("SITE_VISIT", "DROPDOWN", False, "Not required,Planned,Done"),
-        ("DOCUMENTATION", "DROPDOWN", False, "Pending,In progress,Completed"),
         ("STATUS", "DROPDOWN", False, "Planning,In progress,On hold,Completed"),
         ("REMARKS", "TEXT", False, None),
         ("INITIAL_MAIL", "TEXT", True, None),

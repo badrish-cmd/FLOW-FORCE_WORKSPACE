@@ -1000,7 +1000,7 @@
                               {% elif col.name == 'TASK_NAME' or col.name == 'CUSTOMER_NAME' or col.name == 'TOOL_NAME' or col.name == 'ENQUIRY_NO' or col.name == 'ENQUIRY_NO/QUOTATION_NO' %}
                                   {% if col.data_type == 'DROPDOWN' %}
                                       <select x-model="newRowCells['{{ col.name }}']" class="w-full bg-white border border-[#D1D5DB] hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-slate-900 rounded-lg p-1.5 text-xs outline-none shadow-2xs transition-all font-medium">
-                                          <option value="">-- Select {% if is_follow_type %}Customer Name{% elif table.job_type == 'LIST_PID' %}Enquiry No{% elif table.job_type == 'LOGS' %}Tool Name{% else %}Task Name{% endif %} --</option>
+                                          <option value="">-- Select {% if is_follow_type and name_col == 'CUSTOMER_NAME' %}Customer Name{% elif table.job_type == 'LIST_PID' %}Enquiry No{% elif table.job_type == 'LOGS' %}Tool Name{% else %}Task Name{% endif %} --</option>
                                           <template x-for="opt in '{{ col.options|default:""|escapejs }}'.split(',').map(s => s.trim()).filter(Boolean)" :key="opt">
                                               <option :value="opt" x-text="opt"></option>
                                           </template>
@@ -2081,7 +2081,7 @@
 
             // Inline row input fields holder
             newRowCells: ('{{ is_follow_type }}' === 'True') ? {
-                CUSTOMER_NAME: '',
+                '{{ name_col }}': '',
                 '{{ reminder_col }}': ''
             } : ('{{ table.job_type }}' === 'LOGS') ? {
                 TOOL_NAME: '',
@@ -3317,7 +3317,7 @@ comments: [],
                         this.newRowCells.RETURN_DATE = this.newRowCells.ISSUE_DATE;
                     }
                 }
-                const nameVal = isSales ? this.newRowCells.CUSTOMER_NAME : (isListPid ? (this.newRowCells['ENQUIRY_NO/QUOTATION_NO'] || this.newRowCells.ENQUIRY_NO) : (isLogs ? this.newRowCells.TOOL_NAME : this.newRowCells.TASK_NAME));
+                const nameVal = isSales ? this.newRowCells['{{ name_col }}'] : (isListPid ? (this.newRowCells['ENQUIRY_NO/QUOTATION_NO'] || this.newRowCells.ENQUIRY_NO) : (isLogs ? this.newRowCells.TOOL_NAME : this.newRowCells.TASK_NAME));
                 const dateVal = isSales ? this.newRowCells['{{ reminder_col }}'] : (isListPid ? this.newRowCells.DUE_DATE_FLOW_FORCE : (isLogs ? (this.newRowCells.RETURN_DATE || this.newRowCells.ISSUE_DATE || this.newRowCells.DUE_DATE) : this.newRowCells.DUE_DATE));
                 
                 let isInvalid = false;
@@ -3335,7 +3335,7 @@ comments: [],
 
                 if (isInvalid) {
                     if (isSales) {
-                        alert("Customer Name and {% if reminder_col == 'VISIT_DATE' %}Visit Date{% else %}Follow-up Date{% endif %} are mandatory fields.");
+                        alert("{% if name_col == 'TASK_NAME' %}Task Name{% else %}Customer Name{% endif %} and {% if reminder_col == 'VISIT_DATE' %}Visit Date{% else %}Follow-up Date{% endif %} are mandatory fields.");
                     } else if (isLogs) {
                         alert("Tool Name is a mandatory field.");
                     } else if (isListPid) {
@@ -3371,7 +3371,7 @@ comments: [],
                         // Reset form fields
                         if (isSales) {
                             this.newRowCells = {
-                                CUSTOMER_NAME: '',
+                                '{{ name_col }}': '',
                                 '{{ reminder_col }}': ''
                             };
                         } else if (isLogs) {

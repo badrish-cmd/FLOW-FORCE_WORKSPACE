@@ -1151,7 +1151,7 @@ def table_spreadsheet_view(request, table_id):
         return redirect("/")
     has_edit = has_table_access(request.user, table, "EDIT")
     has_admin = has_table_access(request.user, table, "ADMIN")
-    from .job_types import FOLLOW_UP_TYPES, reminder_column
+    from .job_types import FOLLOW_UP_TYPES, name_column, reminder_column
     has_follow_up = (
         table.job_type in ["SALES", "LIST_PID", "PPIC", "SITE_VISIT"] or
         (table.department and table.department.name.lower() == "sales") or
@@ -1164,6 +1164,7 @@ def table_spreadsheet_view(request, table_id):
         "has_follow_up": has_follow_up,
         "is_follow_type": table.job_type in FOLLOW_UP_TYPES,
         "reminder_col": reminder_column(table.job_type),
+        "name_col": name_column(table.job_type),
         "table_inactive": not table.is_active,
     })
 
