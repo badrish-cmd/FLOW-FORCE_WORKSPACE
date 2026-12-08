@@ -343,6 +343,7 @@ class TableImportService:
                     base_s_no = int(latest_cell.value)
 
         resolved_users_cache = {}
+        pid_s_no = {}
         list_pid_employees = []
         if is_list_pid:
             list_pid_employees = list(get_employees_with_table_access(table))
@@ -422,9 +423,21 @@ class TableImportService:
             row = Row(table=table, created_by=user)
             rows_to_create.append(row)
 
-            # Auto compute S_NO (using pre-fetched base)
-            s_no = base_s_no + row_import_idx
-            row_import_idx += 1
+            # Auto compute S_NO (using pre-fetched base). LIST PID: all items of a PID share one S_NO.
+            import_pid = str(normalized_row.get("PID") or normalized_row.get("NEW_PID_NO") or "").strip() if is_list_pid else ""
+            if import_pid and import_pid != "-" and import_pid in pid_s_no:
+                s_no = pid_s_no[import_pid]
+            else:
+                if import_pid and import_pid != "-":
+                    from tables.pid_layout import s_no_for_pid
+                    s_no = s_no_for_pid(table, import_pid)
+                else:
+                    s_no = None
+                if s_no is None:
+                    s_no = base_s_no + row_import_idx
+                    row_import_idx += 1
+                if import_pid and import_pid != "-":
+                    pid_s_no[import_pid] = s_no
 
             # Parse and normalize other system fields
             csv_date_str = normalized_row.get("DATE") or normalized_row.get("ISSUE_DATE")

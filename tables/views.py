@@ -1,3 +1,4 @@
+import json
 from rest_framework import viewsets, permissions, status
 from rest_framework.response import Response
 from rest_framework.decorators import action
@@ -629,6 +630,27 @@ class TableViewSet(viewsets.ModelViewSet):
         return Response({"message": f"Successfully updated {updated_count} rows"}, status=status.HTTP_200_OK)
 
 
+    @action(detail=True, methods=["post"], url_path="pid-items")
+    @transaction.atomic
+    def pid_items(self, request, pk=None):
+        """LIST PID 'New PID' form: {"pid_cells": {...}, "items": [{...}, ...]} -> one row per item."""
+        table = get_object_or_404(Table.objects.select_for_update(), pk=pk)
+        if table.job_type != "LIST_PID":
+            return Response({"error": "Only for LIST PID tables"}, status=status.HTTP_400_BAD_REQUEST)
+        if not has_table_access(request.user, table, "EDIT"):
+            return Response({"error": "No edit access to this table"}, status=status.HTTP_403_FORBIDDEN)
+        pid_cells = request.data.get("pid_cells") or {}
+        items = request.data.get("items") or []
+        if not isinstance(pid_cells, dict) or not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+            return Response({"error": "Invalid data"}, status=status.HTTP_400_BAD_REQUEST)
+        from .pid_layout import create_pid_with_items
+        try:
+            rows = create_pid_with_items(table, request.user, pid_cells, items)
+        except RowCreationValidationError as e:
+            transaction.set_rollback(True)
+            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"created": len(rows), "row_ids": [r.id for r in rows]}, status=status.HTTP_201_CREATED)
+
     @action(detail=True, methods=["get"], url_path="export-excel")
     def export_excel(self, request, pk=None):
         import io
@@ -1033,13 +1055,18 @@ class RowViewSet(viewsets.ModelViewSet):
         column = get_object_or_404(Column, id=column_id, table=row.table)
 
         try:
-            CellMutationService.update_cell(
-                row=row,
-                column=column,
-                value=value,
-                user=request.user,
-                check_permissions=True,
-            )
+            if request.data.get("apply_to_pid"):
+                # LIST PID: a merged PID-level cell (same value on every item of the PID) -> change them all
+                from .pid_layout import update_pid_cell
+                update_pid_cell(row, column, value, request.user)
+            else:
+                CellMutationService.update_cell(
+                    row=row,
+                    column=column,
+                    value=value,
+                    user=request.user,
+                    check_permissions=True,
+                )
         except CellPermissionDeniedError as e:
             return Response({"error": str(e)}, status=status.HTTP_403_FORBIDDEN)
         except CellValidationError as e:
@@ -1152,6 +1179,7 @@ def table_spreadsheet_view(request, table_id):
     has_edit = has_table_access(request.user, table, "EDIT")
     has_admin = has_table_access(request.user, table, "ADMIN")
     from .job_types import FOLLOW_UP_TYPES, name_column, reminder_column
+    from .pid_layout import PID_LEVEL_COLUMNS
     has_follow_up = (
         table.job_type in ["SALES", "LIST_PID", "PPIC", "SITE_VISIT"] or
         (table.department and table.department.name.lower() == "sales") or
@@ -1163,6 +1191,7 @@ def table_spreadsheet_view(request, table_id):
         "has_admin_access": has_admin,
         "has_follow_up": has_follow_up,
         "is_follow_type": table.job_type in FOLLOW_UP_TYPES,
+        "pid_level_columns": json.dumps(sorted(PID_LEVEL_COLUMNS) if table.job_type == "LIST_PID" else []),
         "reminder_col": reminder_column(table.job_type),
         "name_col": name_column(table.job_type),
         "table_inactive": not table.is_active,

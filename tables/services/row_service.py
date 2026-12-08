@@ -132,6 +132,11 @@ class RowService:
                 except (ValueError, TypeError):
                     latest_s_no = 0
         s_no = latest_s_no + 1
+        if table.job_type == "LIST_PID":
+            from tables.pid_layout import s_no_for_pid
+            existing = s_no_for_pid(table, cells_data.get("PID") or cells_data.get("NEW_PID_NO"), exclude_row=row)
+            if existing is not None:
+                s_no = existing          # another item of a PID that is already in the list
 
         # Save CellValues
         if is_sales:

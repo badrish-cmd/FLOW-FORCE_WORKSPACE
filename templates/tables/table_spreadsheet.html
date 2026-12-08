@@ -158,12 +158,12 @@
 
                 {% if has_edit_access %}
                 <!-- Primary: Add Record / Add PID via Centered Line-Below-Line Modal -->
-                <button @click="openRecordModal('CREATE')" 
+                <button @click="{% if table.job_type == 'LIST_PID' %}openPidModal(){% else %}openRecordModal('CREATE'){% endif %}" 
                         class="h-9 inline-flex items-center gap-2 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-800 text-white text-xs font-bold rounded-lg px-4 shadow-sm hover:shadow-md transition-all transform hover:-translate-y-0.5"
                         title="Open Line-Below-Line Form Modal">
                     <i class="fas fa-plus-circle text-xs"></i>
                     {% if table.job_type == 'LIST_PID' %}
-                        <span>+ Add PID Record</span>
+                        <span>+ New PID</span>
                     {% else %}
                         <span>+ Add Record</span>
                     {% endif %}
@@ -744,12 +744,12 @@
                             </td>
                             {% for col in table.columns.all %}
                             <template x-if="isJobGroupFirst(row, rowIndex, '{{ col.name }}')">
-                             <td :rowspan="isJobColumn('{{ col.name }}') ? getJobGroupSpan(row, rowIndex, '{{ col.name }}') : 1"
+                             <td :rowspan="getJobGroupSpan(row, rowIndex, '{{ col.name }}')"
                                   class="p-0 border-r border-slate-100/60 text-xs sm:text-sm align-middle relative group"
                                   :class="[
                                       isCellDragged(row.id, {{ col.id }}) ? 'bg-blue-50 border-2 border-blue-400' : '',
                                       isMultilineColumn('{{ col.name }}') ? 'min-w-[280px] whitespace-normal' : 'whitespace-nowrap',
-                                      isJobColumn('{{ col.name }}') && getJobGroupSpan(row, rowIndex, '{{ col.name }}') > 1 ? 'bg-white border-b border-slate-200/90 shadow-2xs' : ''
+                                      getJobGroupSpan(row, rowIndex, '{{ col.name }}') > 1 ? 'bg-white border-b border-slate-200/90 shadow-2xs' : ''
                                   ]"
                                   @dblclick="if (rowEditingRowId !== row.id) editCell(row.id, {{ col.id }}, getCellValue(row, '{{ col.name }}'), '{{ col.data_type }}')">
                                   
@@ -809,7 +809,7 @@
                                            <template x-if="'{{ col.name }}' === 'PID' || '{{ col.name }}' === 'NEW_PID_NO' || isJobColumn('{{ col.name }}')">
                                                <div class="w-full flex flex-col items-center justify-center py-2 px-3 text-center">
                                                    <span class="inline-flex items-center px-2.5 py-1 rounded-md font-mono font-bold text-xs bg-sky-50 text-sky-700 border border-sky-200/80 shadow-2xs tracking-wide" x-text="getCellValue(row, '{{ col.name }}') || '-'"></span>
-                                                   <template x-if="getJobGroupSpan(row, rowIndex, '{{ col.name }}') > 1">
+                                                   <template x-if="isJobColumn('{{ col.name }}') && getJobGroupSpan(row, rowIndex, '{{ col.name }}') > 1">
                                                        <span class="text-[10px] text-slate-400 font-semibold mt-1" x-text="`${getJobGroupSpan(row, rowIndex, '{{ col.name }}')} items`"></span>
                                                    </template>
                                                </div>
@@ -1643,6 +1643,102 @@
         </div>
     </template>
 
+    <!-- LIST PID: New PID form - PID details once + item lines -->
+    {% if table.job_type == 'LIST_PID' %}
+    <template x-teleport="body">
+        <div x-show="pidModalOpen" class="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto" style="display: none;"
+             @keydown.window.escape="if (pidModalOpen) pidModalOpen = false">
+            <div class="bg-white w-full max-w-6xl rounded-2xl shadow-2xl border border-slate-200 my-6 flex flex-col">
+                <div class="bg-slate-50 border-b border-slate-200 px-6 py-4 flex items-center justify-between rounded-t-2xl">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center text-white bg-gradient-to-tr from-blue-600 to-indigo-600"><i class="fas fa-plus"></i></div>
+                        <div>
+                            <h3 class="text-base font-extrabold text-slate-900">New PID</h3>
+                            <p class="text-xs text-slate-500">Fill the PID details once, then add one line per item.</p>
+                        </div>
+                    </div>
+                    <button @click="pidModalOpen = false" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="p-6 space-y-6">
+                    <div>
+                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">1. PID details <span class="normal-case font-normal text-slate-400">(once for all items)</span></h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <template x-for="col in pidFormColumns()" :key="col.id">
+                                <div :class="isMultilineColumn(col.name) || /ADDRESS/i.test(col.name) ? 'sm:col-span-2' : ''">
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1" x-text="col.name.replace(/_/g, ' ')"></label>
+                                    <template x-if="col.data_type === 'DATE'">
+                                        <input type="date" x-model="pidForm[col.name]" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm">
+                                    </template>
+                                    <template x-if="col.data_type === 'DROPDOWN'">
+                                        <select x-model="pidForm[col.name]" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm">
+                                            <option value="">--</option>
+                                            <template x-for="opt in getDropdownOptions(col.name)" :key="opt"><option :value="opt" x-text="opt"></option></template>
+                                        </select>
+                                    </template>
+                                    <template x-if="col.data_type !== 'DATE' && col.data_type !== 'DROPDOWN' && /ADDRESS/i.test(col.name)">
+                                        <textarea x-model="pidForm[col.name]" rows="2" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"></textarea>
+                                    </template>
+                                    <template x-if="col.data_type !== 'DATE' && col.data_type !== 'DROPDOWN' && !/ADDRESS/i.test(col.name)">
+                                        <input type="text" x-model="pidForm[col.name]" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm">
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex items-center justify-between mb-3">
+                            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">2. Items <span class="normal-case font-normal text-slate-400" x-text="'(' + pidItems.length + ')'"></span></h4>
+                            <button type="button" @click="addPidItem()" class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"><i class="fas fa-plus"></i> Add item</button>
+                        </div>
+                        <div class="overflow-x-auto rounded-xl border border-slate-200">
+                            <table class="min-w-full text-sm">
+                                <thead class="bg-slate-50 text-[11px] uppercase text-slate-500">
+                                    <tr>
+                                        <th class="px-2 py-2 text-left w-8">#</th>
+                                        <template x-for="col in pidItemColumns()" :key="col.id"><th class="px-2 py-2 text-left whitespace-nowrap" x-text="col.name.replace(/_/g, ' ')"></th></template>
+                                        <th class="w-8"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="(item, idx) in pidItems" :key="item._k">
+                                        <tr class="border-t border-slate-100 align-top">
+                                            <td class="px-2 py-2 text-xs text-slate-400" x-text="idx + 1"></td>
+                                            <template x-for="col in pidItemColumns()" :key="col.id">
+                                                <td class="px-1.5 py-1.5" :class="/DESCRIPTION/i.test(col.name) ? 'min-w-[260px]' : 'min-w-[120px]'">
+                                                    <template x-if="col.data_type === 'DATE'"><input type="date" x-model="item[col.name]" class="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"></template>
+                                                    <template x-if="col.data_type === 'DROPDOWN'">
+                                                        <select x-model="item[col.name]" class="w-full rounded-md border border-slate-300 px-2 py-1 text-xs">
+                                                            <option value="">--</option>
+                                                            <template x-for="opt in getDropdownOptions(col.name)" :key="opt"><option :value="opt" x-text="opt"></option></template>
+                                                        </select>
+                                                    </template>
+                                                    <template x-if="col.data_type !== 'DATE' && col.data_type !== 'DROPDOWN' && /DESCRIPTION|UPDATE|STATUS/i.test(col.name)"><textarea x-model="item[col.name]" rows="2" class="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"></textarea></template>
+                                                    <template x-if="col.data_type !== 'DATE' && col.data_type !== 'DROPDOWN' && !/DESCRIPTION|UPDATE|STATUS/i.test(col.name)"><input :type="col.data_type === 'NUMBER' ? 'number' : 'text'" x-model="item[col.name]" class="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"></template>
+                                                </td>
+                                            </template>
+                                            <td class="px-1 py-2 text-center">
+                                                <button type="button" x-show="pidItems.length > 1" @click="pidItems.splice(idx, 1)" class="text-slate-300 hover:text-rose-600" title="Remove item"><i class="fas fa-times"></i></button>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="mt-2 text-[11px] text-slate-400">Tip: "Add item" copies nothing from the line above, so each item can differ. The PID details are saved on every item.</p>
+                    </div>
+                    <p x-show="pidError" class="text-sm font-semibold text-rose-600" x-text="pidError"></p>
+                </div>
+                <div class="border-t border-slate-200 px-6 py-4 flex justify-end gap-2 bg-slate-50 rounded-b-2xl">
+                    <button @click="pidModalOpen = false" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+                    <button @click="savePidForm()" :disabled="pidSaving" class="rounded-lg bg-blue-600 px-5 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">
+                        <span x-text="pidSaving ? 'Saving...' : ('Save PID with ' + pidItems.length + ' item' + (pidItems.length > 1 ? 's' : ''))"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </template>
+    {% endif %}
+
     <!-- Centered Record Modal (Option B: Line-Below-Line Form Dialog) -->
     <template x-teleport="body">
         <div x-show="isRecordModalOpen" 
@@ -2060,6 +2156,9 @@
             _colConfigs: {},
             _dateColMap: {},
             _jobGroups: {},
+            _jobGroupRows: {},
+            _jobGroupOf: {},
+            _pidEq: {},
             _cachedTodayDate: null,
             _cachedTodayIso: null,
             _fetchAbortController: null,
@@ -3029,8 +3128,33 @@ comments: [],
                 return String(val).trim();
             },
 
+            // LIST PID: columns that belong to the PID (shown once per PID when all its items agree)
+            pidLevelColumns: {{ pid_level_columns|safe }},
+            isPidLevel(columnName) {
+                return this.pidLevelColumns.length > 0 && !this.isJobColumn(columnName)
+                    && this.pidLevelColumns.includes(String(columnName || '').trim().toUpperCase());
+            },
+            // Is this PID-level cell shown merged for the row's PID group? -> {first, span} or null
+            pidMerge(row, columnName) {
+                if (!row || !this.isPidLevel(columnName) || this.rowEditingRowId !== null) return null;
+                const firstId = this._jobGroupOf ? this._jobGroupOf[row.id] : null;
+                const members = firstId != null ? this._jobGroupRows[firstId] : null;
+                if (!members || members.length < 2) return null;
+                const key = firstId + '|' + columnName;
+                if (!(key in this._pidEq)) {
+                    const norm = v => (v === null || v === undefined) ? '' : String(v).trim();
+                    const v0 = norm(this.getCellValue(members[0], columnName));
+                    this._pidEq[key] = members.every(m => norm(this.getCellValue(m, columnName)) === v0);
+                }
+                if (!this._pidEq[key]) return null;
+                return { first: row.id === firstId, span: members.length };
+            },
+
             updateJobGroups(candidateRows = null) {
                 this._jobGroups = {};
+                this._jobGroupRows = {};
+                this._jobGroupOf = {};
+                this._pidEq = {};
                 const jobCol = this.getJobColumnName();
                 const visibleRows = candidateRows || this.filteredRows() || [];
                 const n = visibleRows.length;
@@ -3064,11 +3188,13 @@ comments: [],
 
                     // First row of group
                     this._jobGroups[row.id] = { isFirst: true, span: span };
+                    this._jobGroupRows[row.id] = visibleRows.slice(i, i + span);
 
                     // Subsequent rows in group
-                    for (let s = 1; s < span; s++) {
-                        const nextRow = visibleRows[i + s];
-                        this._jobGroups[nextRow.id] = { isFirst: false, span: 1 };
+                    for (let s = 0; s < span; s++) {
+                        const member = visibleRows[i + s];
+                        this._jobGroupOf[member.id] = row.id;
+                        if (s > 0) this._jobGroups[member.id] = { isFirst: false, span: 1 };
                     }
 
                     i += span;
@@ -3076,6 +3202,10 @@ comments: [],
             },
 
             isJobGroupFirst(row, rowIndex, columnName) {
+                if (this.isPidLevel(columnName)) {
+                    const m = this.pidMerge(row, columnName);
+                    return m ? m.first : true;
+                }
                 if (!this.isJobColumn(columnName)) return true;
                 if (this.rowEditingRowId !== null) return true;
                 if (!row) return true;
@@ -3094,6 +3224,10 @@ comments: [],
             },
 
             getJobGroupSpan(row, rowIndex, columnName) {
+                if (this.isPidLevel(columnName)) {
+                    const m = this.pidMerge(row, columnName);
+                    return m && m.first ? m.span : 1;
+                }
                 if (!this.isJobColumn(columnName)) return 1;
                 if (this.rowEditingRowId !== null) return 1;
                 if (!row) return 1;
@@ -3211,6 +3345,9 @@ comments: [],
                 const rowId = this.editingRowId;
                 const colId = this.editingColumnId;
                 const val = this.editingValue;
+                const colObj = (this.columns || []).find(c => c.id === colId);
+                const rowObj = (this.rows || []).find(r => r.id === rowId);
+                const merged = !!(colObj && rowObj && this.pidMerge(rowObj, colObj.name));
 
                 try {
                     const res = await fetch(`/tables/api/rows/${rowId}/edit-cell/`, {
@@ -3221,7 +3358,8 @@ comments: [],
                         },
                         body: JSON.stringify({
                             column: colId,
-                            value: val
+                            value: val,
+                            apply_to_pid: merged
                         })
                     });
 
@@ -4440,6 +4578,56 @@ comments: [],
                     "PROJECT", "STATUS", "INITIAL_MAIL", "ALERT_MAIL"
                 ];
                 return this.columns.filter(c => !standardNames.includes(c.name));
+            },
+
+            // ---- LIST PID: New PID form ----
+            pidModalOpen: false,
+            pidSaving: false,
+            pidError: '',
+            pidForm: {},
+            pidItems: [],
+            _pidSkip: ['S_NO', 'INITIAL_MAIL', 'ALERT_MAIL'],
+            pidFormColumns() {
+                return (this.columns || []).filter(c => this.pidLevelColumns.includes(c.name.trim().toUpperCase()) && !this._pidSkip.includes(c.name.trim().toUpperCase()));
+            },
+            pidItemColumns() {
+                return (this.columns || []).filter(c => !this.pidLevelColumns.includes(c.name.trim().toUpperCase()) && !this._pidSkip.includes(c.name.trim().toUpperCase()) && !['USER', 'CHECKBOX'].includes(c.data_type));
+            },
+            newPidItem() { return { _k: Date.now() + Math.random() }; },
+            openPidModal() {
+                this.pidForm = {};
+                this.pidFormColumns().forEach(c => { this.pidForm[c.name] = ''; });
+                const yr = (this.columns || []).find(c => c.name.trim().toUpperCase() === 'YEAR');
+                if (yr) this.pidForm[yr.name] = String(new Date().getFullYear());
+                this.pidItems = [this.newPidItem()];
+                this.pidError = '';
+                this.pidModalOpen = true;
+            },
+            addPidItem() { this.pidItems.push(this.newPidItem()); },
+            async savePidForm() {
+                if (this.pidSaving) return;
+                const pidCol = this.getJobColumnName();
+                if (pidCol && !String(this.pidForm[pidCol] || '').trim() && !String(this.pidForm['ENQUIRY_NO'] || '').trim()) {
+                    this.pidError = 'Enter the PID (or at least the enquiry no.).';
+                    return;
+                }
+                const items = this.pidItems.map(it => { const o = {}; Object.keys(it).forEach(k => { if (k !== '_k') o[k] = it[k]; }); return o; });
+                this.pidSaving = true; this.pidError = '';
+                try {
+                    const res = await fetch(`/tables/api/tables/{{ table.id }}/pid-items/`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+                        body: JSON.stringify({ pid_cells: this.pidForm, items })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) { this.pidError = data.error || 'Could not save.'; return; }
+                    this.pidModalOpen = false;
+                    await this.fetchRows(true);
+                } catch (e) {
+                    this.pidError = 'Network error, please try again.';
+                } finally {
+                    this.pidSaving = false;
+                }
             },
 
             openRecordModal(mode, row = null) {
