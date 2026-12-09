@@ -39,6 +39,7 @@ urlpatterns = [
     path("<int:pk>/items/<int:item_id>/tick/", pv.item_tick, name="item_tick"),
     path("<int:pk>/spec/", pv.spec_save, name="spec_save"),
     path("<int:pk>/spec/confirm/", pv.spec_confirm, name="spec_confirm"),
+    path("<int:pk>/spec/undo/", pv.spec_undo, name="spec_undo"),
     path("<int:pk>/documents/add/", pv.doc_add, name="doc_add"),
     path("<int:pk>/documents/<int:doc_id>/delete/", pv.doc_delete, name="doc_delete"),
     path("<int:pk>/stages/standard/", pv.stages_standard, name="stages_standard"),

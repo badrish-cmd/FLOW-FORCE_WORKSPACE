@@ -169,7 +169,7 @@ def detail(request, wo):
         can_submit=editing and wo.is_editable, can_delete=services.can_delete(u, wo),
         can_decide=wo.status == WorkOrder.STATUS_IN_REVIEW and services.can_approve(u),
         can_work=services.can_work(u, wo), can_close=services.can_close(u, wo), is_admin=services.is_admin(u),
-        can_spec=ps.can_edit_spec(u, wo), can_confirm=ps.can_confirm_spec(u, wo), can_docs=ps.can_manage_docs(u, wo),
+        can_spec=ps.can_edit_spec(u, wo), can_confirm=ps.can_confirm_spec(u, wo), can_undo_spec=ps.can_undo_spec(u, wo), can_docs=ps.can_manage_docs(u, wo),
         ref_docs_full=wo.ref_docs.select_related("attachment", "uploaded_by"),
         can_cancel=wo.status in WorkOrder.ACTIVE + (WorkOrder.STATUS_DONE,) and (services.can_approve(u) or services.is_admin(u)),
         can_revise=wo.status in WorkOrder.ACTIVE + (WorkOrder.STATUS_DONE,) and (services.can_approve(u) or services.can_create(u)),
@@ -337,18 +337,29 @@ def item_tick(request, pk, item_id):
 
 # ---------------------------------------------------------------- page 2
 
+def _spec_rows(P):
+    changed = set(P.getlist("spec_changed"))
+    lines = P.getlist("spec_line")
+    return [{"parameter": a, "requirement": b, "final": c, "reason": r, "changed": str(i) in changed,
+             "line": lines[i] if i < len(lines) else ""}
+            for i, (a, b, c, r) in enumerate(zip(P.getlist("spec_parameter"), P.getlist("spec_requirement"),
+                                                 P.getlist("spec_final"), P.getlist("spec_reason")))]
+
+
 @login_required
 @require_POST
 def spec_save(request, pk):
     wo = _get(request, pk)
-    P = request.POST
-    changed = set(P.getlist("spec_changed"))
-    lines = P.getlist("spec_line")
-    rows = [{"parameter": a, "requirement": b, "final": c, "reason": r, "changed": str(i) in changed,
-             "line": lines[i] if i < len(lines) else ""}
-            for i, (a, b, c, r) in enumerate(zip(P.getlist("spec_parameter"), P.getlist("spec_requirement"),
-                                                 P.getlist("spec_final"), P.getlist("spec_reason")))]
+    rows = _spec_rows(request.POST)
     return _go(request, wo, lambda: ps.save_spec(wo, request.user, rows, None), "Specification saved.", anchor="spec")
+
+
+@login_required
+@require_POST
+def spec_undo(request, pk):
+    wo = _get(request, pk)
+    return _go(request, wo, lambda: ps.undo_spec_confirmation(wo, request.user),
+               "Confirmation undone - you can edit and save the specification again.", anchor="spec")
 
 
 @login_required
@@ -391,6 +402,9 @@ def spec_confirm(request, pk):
     wo = _get(request, pk)
     P = request.POST
     def run():
+        # the page sends the specification as typed on screen: save it first, so nothing unsaved is lost
+        if P.getlist("spec_parameter") and ps.can_edit_spec(request.user, wo):
+            ps.save_spec(wo, request.user, _spec_rows(P), None)
         ps.confirm_spec(wo, request.user, customer_by=P.get("customer_by"), customer_date=_date(P.get("customer_date")),
                         method=P.get("method"))
         if request.FILES.get("file"):

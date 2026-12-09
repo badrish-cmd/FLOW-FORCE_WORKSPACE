@@ -524,11 +524,38 @@ def delete_ref_doc(wo, user, doc_id):
         att.delete()
 
 
+def spec_filled(wo):
+    return wo.spec_rows.exclude(requirement="", final="").exists()
+
+
+def can_undo_spec(user, wo):
+    """Undo a confirmation made by mistake (e.g. confirmed before the specification was saved)."""
+    return (wo.is_project and wo.spec_status == WorkOrder.SPEC_CONFIRMED
+            and wo.status not in (WorkOrder.STATUS_CLOSED, WorkOrder.STATUS_CANCELLED, WorkOrder.STATUS_REVISED)
+            and (can_edit(user, wo) or base.is_admin(user) or base.is_spec_editor(user)))
+
+
+@transaction.atomic
+def undo_spec_confirmation(wo, user):
+    wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
+    if not can_undo_spec(user, wo):
+        raise WorkOrderError("You can't undo the specification confirmation on this work order.")
+    wo.spec_status = WorkOrder.SPEC_PENDING
+    wo.spec_customer_by, wo.spec_customer_date, wo.spec_customer_method = "", None, ""
+    wo.spec_confirmed_by, wo.spec_confirmed_at = None, None
+    wo.save()
+    base.event(wo, "spec", "Specification confirmation undone - the specification can be edited again", user)
+    return wo
+
+
 @transaction.atomic
 def confirm_spec(wo, user, *, customer_by, customer_date, method):
     wo = WorkOrder.objects.select_for_update().get(pk=wo.pk)
     if not can_confirm_spec(user, wo):
         raise WorkOrderError("Only a Spec editor can confirm the specification.")
+    if not spec_filled(wo):
+        raise WorkOrderError("The specification (page 2) is empty. Fill in the customer requirement / final "
+                             "specification and save it before marking it as confirmed.")
     customer_date = customer_date or timezone.localdate()       # simple: name and file are optional
     wo.spec_customer_by, wo.spec_customer_date, wo.spec_customer_method = _txt(customer_by), customer_date, _txt(method, 120)
     wo.spec_confirmed_by, wo.spec_confirmed_at = user, timezone.now()

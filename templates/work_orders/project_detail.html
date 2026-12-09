@@ -215,7 +215,7 @@
     <!-- PAGE 2: SPECIFICATION -->
     <div id="spec" class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 class="font-semibold text-slate-900">Page 2 - Specification per item <span class="text-sm font-normal text-slate-500">(customer requirement vs final confirmed)</span></h2>
-            {% if wo.spec_status == 'CONFIRMED' %}<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Confirmed · changes only by revision</span>{% else %}<span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Not confirmed yet - work can go ahead</span>{% endif %}</div>
+            {% if wo.spec_status == 'CONFIRMED' %}<span class="flex items-center gap-2"><span class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Confirmed · changes only by revision</span>{% if can_undo_spec %}<form method="post" action="{% url 'work_orders:spec_undo' wo.id %}" onsubmit="return confirm('Undo the confirmation? The specification becomes editable again; confirm it again after saving.')">{% csrf_token %}<button class="btn-s border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"><i class="fas fa-undo mr-1"></i>Undo confirmation</button></form>{% endif %}</span>{% else %}<span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Not confirmed yet - work can go ahead</span>{% endif %}</div>
         {% if can_spec %}
         <form method="post" action="{% url 'work_orders:spec_save' wo.id %}" id="spec-form" class="space-y-4">{% csrf_token %}
             {% for g in spec_groups %}
@@ -271,7 +271,7 @@
         </form>
         {% endif %}
         {% if can_confirm %}
-        <form method="post" action="{% url 'work_orders:spec_confirm' wo.id %}" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-sm">{% csrf_token %}
+        <form method="post" action="{% url 'work_orders:spec_confirm' wo.id %}" enctype="multipart/form-data" id="spec-confirm-form" class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-sm">{% csrf_token %}
             <span class="font-semibold text-slate-700">Customer confirmed the specification?</span> <span class="text-xs text-slate-400">(optional)</span>
             <input name="customer_by" placeholder="Confirmed by (optional)" class="inp w-56">
             <input type="date" name="customer_date" value="{% now 'Y-m-d' %}" class="inp">
@@ -403,6 +403,21 @@
         f.querySelectorAll('tr.spec-row').forEach(function (tr, i) {
             if (tr.querySelector('.chg').checked) { var h = document.createElement('input'); h.type = 'hidden'; h.name = 'spec_changed'; h.value = i; f.appendChild(h); }
         });
+    });
+    // "Mark as confirmed" also sends the specification as typed, so unsaved values are saved first
+    var cf = document.getElementById('spec-confirm-form');
+    if (cf) cf.addEventListener('submit', function (e) {
+        cf.querySelectorAll('.spec-copy').forEach(function (x) { x.remove(); });
+        var filled = false;
+        f.querySelectorAll('tr.spec-row').forEach(function (tr, i) {
+            ['spec_line', 'spec_parameter', 'spec_requirement', 'spec_final', 'spec_reason'].forEach(function (n) {
+                var src = tr.querySelector('[name=' + n + ']'); var h = document.createElement('input');
+                h.type = 'hidden'; h.className = 'spec-copy'; h.name = n; h.value = src ? src.value : ''; cf.appendChild(h);
+                if ((n === 'spec_requirement' || n === 'spec_final') && h.value.trim()) filled = true;
+            });
+            if (tr.querySelector('.chg').checked) { var c = document.createElement('input'); c.type = 'hidden'; c.className = 'spec-copy'; c.name = 'spec_changed'; c.value = i; cf.appendChild(c); }
+        });
+        if (!filled) { e.preventDefault(); alert('The specification is empty. Fill in the customer requirement / final specification first.'); }
     });
 })();
 </script>

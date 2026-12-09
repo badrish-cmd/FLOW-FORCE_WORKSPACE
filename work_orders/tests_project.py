@@ -704,10 +704,49 @@ class Round3Tests(WOBase):
         wo = self.create()
         self.issue(wo)
         self.login(self.spec)
-        self.client.post(reverse("work_orders:spec_confirm", args=[wo.id]), {})
+        # the page sends the specification as typed (unsaved) together with the confirmation
+        self.client.post(reverse("work_orders:spec_confirm", args=[wo.id]), {
+            "spec_line": [""], "spec_parameter": ["Material"], "spec_requirement": ["MS"], "spec_final": ["SS400"],
+            "spec_reason": [""]})
         wo.refresh_from_db()
         self.assertEqual(wo.spec_status, WorkOrder.SPEC_CONFIRMED)
         self.assertEqual(wo.spec_customer_date, timezone.localdate())
+        self.assertEqual(wo.spec_rows.get(parameter="Material").final, "SS400")   # saved, not lost
+
+    def test_empty_specification_cannot_be_confirmed(self):
+        wo = self.create()
+        self.issue(wo)
+        self.login(self.spec)
+        r = self.client.post(reverse("work_orders:spec_confirm", args=[wo.id]), {}, follow=True)
+        wo.refresh_from_db()
+        self.assertEqual(wo.spec_status, WorkOrder.SPEC_PENDING)
+        self.assertContains(r, "The specification (page 2) is empty")
+
+    def test_undo_confirmation_makes_spec_editable_again(self):
+        wo = self.create()
+        self.issue(wo)
+        ps.save_spec(wo, self.spec, [{"parameter": "Material", "requirement": "MS", "final": ""}], None)
+        ps.confirm_spec(wo, self.spec, customer_by="", customer_date=None, method="")
+        wo.refresh_from_db()
+        self.assertFalse(ps.can_edit_spec(self.spec, wo))
+        self.assertFalse(ps.can_undo_spec(self.andi, wo))                  # a Worker can't undo
+        self.login(self.andi)
+        self.client.post(reverse("work_orders:spec_undo", args=[wo.id]))
+        wo.refresh_from_db()
+        self.assertEqual(wo.spec_status, WorkOrder.SPEC_CONFIRMED)
+        self.login(self.spec)
+        r = self.client.get(reverse("work_orders:detail", args=[wo.id]))
+        self.assertContains(r, "Undo confirmation")
+        self.client.post(reverse("work_orders:spec_undo", args=[wo.id]))
+        wo.refresh_from_db()
+        self.assertEqual(wo.spec_status, WorkOrder.SPEC_PENDING)
+        self.assertIsNone(wo.spec_confirmed_by)
+        self.assertTrue(ps.can_edit_spec(self.spec, wo))
+        ps.save_spec(wo, self.spec, [{"parameter": "Material", "requirement": "MS", "final": "SS400"}], None)
+        ps.confirm_spec(wo, self.spec, customer_by="Pak Bambang", customer_date=None, method="")
+        wo.refresh_from_db()
+        self.assertEqual(wo.spec_status, WorkOrder.SPEC_CONFIRMED)
+        self.assertTrue(wo.events.filter(message__contains="confirmation undone").exists())
 
 
 class EditWhileWaitingTests(WOBase):
