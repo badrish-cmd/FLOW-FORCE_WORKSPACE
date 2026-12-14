@@ -4,8 +4,8 @@
 <div class="mx-auto max-w-[1400px]">
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-            <h1 class="text-2xl font-bold text-gray-900">Sales Follow-up</h1>
-            <p class="text-sm text-slate-500">Every enquiry from Zoho CRM. Quote made: follow up with the deal owner. No quote yet: follow up with Uma sir and Priyanka.</p>
+            <h1 class="text-2xl font-bold text-gray-900">Sales Follow-up · {{ company }} <span class="text-base font-semibold text-slate-500">{{ company_name }}</span></h1>
+            <p class="text-sm text-slate-500">Every enquiry from the {{ company }} Zoho CRM. Quote made: follow up with the deal owner. No quote yet: follow up with Uma sir and Priyanka.</p>
         </div>
         <div class="text-right text-xs text-slate-500">
             {% if conn and conn.is_connected %}
@@ -15,7 +15,7 @@
             {% else %}<span class="rounded bg-amber-50 px-2 py-1 font-semibold text-amber-700"><i class="fas fa-plug mr-1"></i>Zoho CRM not connected yet</span>{% endif %}
         </div>
     </div>
-    {% with nav='list' %}{% include 'sales_followup/_nav.html' %}{% endwith %}
+    {% include 'sales_followup/_nav.html' %}
 
     <div class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-7">
         {% for key, label, n, color in cards %}
@@ -90,7 +90,7 @@
             <tbody class="divide-y divide-slate-100">
                 {% for f in page %}
                 <tr class="cursor-pointer align-top hover:bg-slate-50" onclick="location.href='{% url 'sales_followup:detail' f.id %}'">
-                    <td class="whitespace-nowrap px-3 py-3"><div class="font-semibold text-slate-900">{{ f.enquiry_no }}</div><div class="text-xs text-slate-400">{% if f.crm_created %}{{ f.crm_created|date:"M j, Y" }}{% endif %}{% if f.company != 'FFI' %} · {{ f.company }}{% endif %}</div></td>
+                    <td class="whitespace-nowrap px-3 py-3"><div class="font-semibold text-slate-900">{{ f.enquiry_no }}</div><div class="text-xs text-slate-400">{% if f.crm_created %}{{ f.crm_created|date:"M j, Y" }}{% endif %}</div></td>
                     <td class="max-w-[300px] px-3 py-3"><div class="font-semibold text-slate-800">{{ f.customer_name|default:"—" }}</div><div class="truncate text-xs text-slate-500" title="{{ f.deal_name }}">{{ f.deal_name }}</div></td>
                     <td class="whitespace-nowrap px-3 py-3"><div class="text-slate-800">{{ f.owner_name|default:"—" }}</div><div class="text-xs text-slate-400">{{ f.crm_stage|default:"Not in CRM" }}{% if f.crm_removed %} · removed{% endif %}</div></td>
                     <td class="px-3 py-3">

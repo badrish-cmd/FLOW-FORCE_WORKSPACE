@@ -379,3 +379,52 @@ class CrmDealsTests(TestCase):
         d.assert_called_once()
         self.client.force_login(self.chaithra)
         self.assertEqual(self.client.get(reverse("sales_followup:crm_connect")).status_code, 403)
+
+
+class FfePageAndFollowedUpTests(CrmDealsTests):
+    def test_ffe_deals_on_their_own_page(self):
+        from . import crm
+        from .models import CrmConnection
+        self.pull()
+        CrmConnection.objects.create(company="FFE", refresh_token="r", access_token="a", api_domain="https://x",
+                                     access_token_expires_at=timezone.now() + timedelta(hours=1))
+        ffe = {"id": "9001", "Enquiry_No": "ENQ/2026/12/506", "Deal_Name": "SS304 plunger coupling",
+               "Account_Name.Account_Name": "PT. Etika Dairies Indonesia", "Owner.first_name": "Esthie Engela",
+               "Owner.last_name": None, "Owner.email": "esthie.engela@flow-force.com", "Stage": "Initial Discussion",
+               "Lead_Source": "Employee Referral", "Closing_Date": "2026-12-09", "Created_Time": "2026-12-03T15:23:54+05:30"}
+        self.assertIn("Enquiry_No", crm.fields("FFE"))
+        with mock.patch.object(crm, "fetch_deals", return_value=[ffe]), \
+             mock.patch.object(crm, "fetch_books_quotes", return_value={"ENQ/2026/12/506": ["FFE_26000090"]}), \
+             mock.patch.object(crm, "fetch_deals_by_enquiry", return_value=[]):
+            crm.pull("FFE")
+        row = SalesFollowup.objects.get(company="FFE")
+        self.assertEqual(row.enquiry_no, "ENQ/2026/12/506")
+        self.assertEqual(row.sales_referral, "Employee Referral")
+        self.assertTrue(row.quote_made)
+        self.assertEqual(row.follow_up_with, ["Esthie Engela"])
+        self.client.force_login(self.chaithra)
+        r = self.client.get(reverse("sales_followup:list_ffe") + "?view=all")
+        self.assertContains(r, "ENQ/2026/12/506")
+        self.assertNotContains(r, "ENQ/2026/11/2803")
+        r = self.client.get(reverse("sales_followup:list") + "?view=all")
+        self.assertContains(r, "ENQ/2026/11/2803")
+        self.assertNotContains(r, "ENQ/2026/12/506")
+
+    def test_followed_up_page_lists_every_log_with_filters(self):
+        self.pull()
+        services.add_entry(self.row("ENQ/2026/11/2801"), {"contacted": "Eva", "status": "REVIEWING",
+                                                         "update_text": "Customer checking"}, self.chaithra)
+        services.add_entry(self.row("ENQ/2026/11/2803"), {"contacted": "Priyanka", "status": "FOLLOWED_UP"}, self.admin)
+        self.client.force_login(self.chaithra)
+        url = reverse("sales_followup:followed_up")
+        r = self.client.get(url)
+        self.assertEqual(r.context["total"], 2)
+        self.assertContains(r, "Customer checking")
+        self.assertEqual(self.client.get(url + "?outcome=REVIEWING").context["total"], 1)
+        self.assertEqual(self.client.get(url + f"?by={self.admin.id}").context["total"], 1)
+        self.assertEqual(self.client.get(url + "?q=2803").context["total"], 1)
+        self.assertEqual(self.client.get(url + "?from=2000-01-01&to=2000-01-02").context["total"], 0)
+        self.assertEqual(self.client.get(url + "?company=FFE").context["total"], 0)
+        self.client.force_login(EmployeeUser.objects.create_user(email="x@x.com", password="x", role="EMPLOYEE",
+                                                                 full_name="X", status="APPROVED"))
+        self.assertEqual(self.client.get(url).status_code, 403)

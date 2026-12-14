@@ -308,7 +308,7 @@ WORK_ORDER_COPY_EMAILS = [e.strip() for e in os.getenv('WORK_ORDER_COPY_EMAILS',
 
 # Sales Follow-up: Zoho CRM deals created on/after this date are pulled every day at 07:00 (FFI only)
 SALES_FOLLOWUP_DEALS_FROM = os.getenv('SALES_FOLLOWUP_DEALS_FROM', '2026-01-01')
-SALES_FOLLOWUP_CRM_COMPANIES = ['FFI']
+SALES_FOLLOWUP_CRM_COMPANIES = ['FFI', 'FFE']
 # Who to chase: quote not made yet / deal owned by "Marketing" (quote made -> the deal owner)
 SALES_FOLLOWUP_NO_QUOTE_CONTACTS = ['Uma sir', 'Priyanka']
 SALES_FOLLOWUP_MARKETING_CONTACTS = ['Adhika', 'Linda', 'Uma sir']  # info@flow-force.com, mktg@flow-force.com

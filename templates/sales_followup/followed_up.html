@@ -1,0 +1,95 @@
+{% extends 'base.html' %}
+{% block title %}Followed-up enquiries - Sales Follow-up{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-[1400px]">
+    <div class="mb-4">
+        <h1 class="text-2xl font-bold text-gray-900">Followed-up enquiries</h1>
+        <p class="text-sm text-slate-500">Every follow-up that has been recorded, newest first. Click a row to open the enquiry.</p>
+    </div>
+    {% include 'sales_followup/_nav.html' %}
+
+    <form method="get" class="mb-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+        <div class="flex flex-wrap items-end gap-2">
+            <div class="relative min-w-[240px] flex-1">
+                <label class="mb-1 block text-[11px] font-semibold uppercase text-slate-500">Search</label>
+                <i class="fas fa-search absolute bottom-3 left-3 text-slate-400"></i>
+                <input type="text" name="q" value="{{ q }}" placeholder="Enquiry no., customer, deal, person, note" class="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm">
+            </div>
+            <div>
+                <label class="mb-1 block text-[11px] font-semibold uppercase text-slate-500">From</label>
+                <input type="date" name="from" value="{{ d_from }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            </div>
+            <div>
+                <label class="mb-1 block text-[11px] font-semibold uppercase text-slate-500">To</label>
+                <input type="date" name="to" value="{{ d_to }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            </div>
+            <div>
+                <label class="mb-1 block text-[11px] font-semibold uppercase text-slate-500">Outcome</label>
+                <select name="outcome" class="rounded-lg border border-slate-300 py-2 pl-3 pr-8 text-sm" onchange="this.form.submit()">
+                    <option value="">All outcomes</option>
+                    {% for v, l in entry_statuses %}<option value="{{ v }}" {% if outcome == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="mb-1 block text-[11px] font-semibold uppercase text-slate-500">Logged by</label>
+                <select name="by" class="rounded-lg border border-slate-300 py-2 pl-3 pr-8 text-sm" onchange="this.form.submit()">
+                    <option value="">Everyone</option>
+                    {% for u in loggers %}<option value="{{ u.id }}" {% if by == u.id|stringformat:"s" %}selected{% endif %}>{{ u.full_name|default:u.email }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="mb-1 block text-[11px] font-semibold uppercase text-slate-500">Company</label>
+                <select name="company" class="rounded-lg border border-slate-300 py-2 pl-3 pr-8 text-sm" onchange="this.form.submit()">
+                    <option value="">FFI + FFE</option>
+                    {% for c, n in companies.items %}<option value="{{ c }}" {% if company == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <button class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Apply</button>
+            {% if any_filter %}<a href="?" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Clear</a>{% endif %}
+        </div>
+    </form>
+
+    <div class="mb-2 text-sm text-slate-600"><b>{{ total }}</b> follow-up{{ total|pluralize }} on <b>{{ enquiries }}</b> enquir{{ enquiries|pluralize:"y,ies" }}</div>
+    <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+            <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <tr>
+                    <th class="px-3 py-3">Date</th>
+                    <th class="px-3 py-3">Enquiry</th>
+                    <th class="px-3 py-3">Customer / deal</th>
+                    <th class="px-3 py-3">Spoke to</th>
+                    <th class="px-3 py-3">Update</th>
+                    <th class="px-3 py-3">Outcome</th>
+                    <th class="px-3 py-3">Next follow-up</th>
+                    <th class="px-3 py-3">Logged by</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+                {% for e in page %}
+                <tr class="cursor-pointer align-top hover:bg-slate-50" onclick="location.href='{% url 'sales_followup:detail' e.followup_id %}'">
+                    <td class="whitespace-nowrap px-3 py-3 text-slate-700">{{ e.date|date:"M j, Y" }}</td>
+                    <td class="whitespace-nowrap px-3 py-3"><div class="font-semibold text-slate-900">{{ e.followup.enquiry_no }}</div><div class="text-xs text-slate-400">{{ e.followup.company }}</div></td>
+                    <td class="max-w-[260px] px-3 py-3"><div class="font-semibold text-slate-800">{{ e.followup.customer_name|default:"—" }}</div><div class="truncate text-xs text-slate-500" title="{{ e.followup.deal_name }}">{{ e.followup.deal_name }}</div></td>
+                    <td class="px-3 py-3 text-slate-700">{{ e.contacted }}<div class="text-xs text-slate-400">{{ e.get_channel_display }}</div></td>
+                    <td class="max-w-[320px] px-3 py-3 text-slate-600">{{ e.update_text|linebreaksbr|default:"—" }}</td>
+                    <td class="px-3 py-3">{% include 'sales_followup/_status.html' with status=e.status %}</td>
+                    <td class="whitespace-nowrap px-3 py-3 text-xs text-slate-600">{{ e.next_date|date:"M j, Y"|default:"—" }}</td>
+                    <td class="whitespace-nowrap px-3 py-3 text-xs text-slate-600">{{ e.created_by.full_name|default:e.created_by.email|default:"—" }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8" class="px-4 py-12 text-center text-slate-500"><i class="fas fa-clipboard-check mb-2 block text-3xl text-slate-300"></i>No follow-ups recorded{% if any_filter %} for these filters{% endif %}.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page.has_other_pages %}
+    <div class="mt-4 flex items-center justify-between text-sm text-slate-600">
+        <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+        <div class="flex gap-2">
+            {% if page.has_previous %}<a class="rounded-lg border px-3 py-1.5" href="?{{ page_qs }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
+            {% if page.has_next %}<a class="rounded-lg border px-3 py-1.5" href="?{{ page_qs }}&page={{ page.next_page_number }}">Next</a>{% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

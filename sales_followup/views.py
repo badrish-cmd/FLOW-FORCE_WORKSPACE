@@ -76,8 +76,11 @@ def _sorted(qs, sort, direction):
     return qs.order_by(expr, tie, "-id")
 
 
+COMPANY_NAMES = {"FFI": "PT. Flow Force Indonesia", "FFE": "PT. Flow Force Engineering"}
+
+
 @login_required
-def followup_list(request):
+def followup_list(request, company="FFI"):
     if not services.can_use(request.user):
         return _forbid()
     try:
@@ -93,7 +96,7 @@ def followup_list(request):
     if sort and not direction:
         direction = "asc" if sort in ("next", "customer", "owner", "closing", "stage") else "desc"
 
-    base = SalesFollowup.objects.all()
+    base = SalesFollowup.objects.filter(company=company)
     if q:
         base = base.filter(Q(enquiry_no__icontains=q) | Q(customer_name__icontains=q) | Q(deal_name__icontains=q)
                            | Q(quote_numbers__icontains=q) | Q(zoho_number__icontains=q) | Q(vendor_name__icontains=q))
@@ -150,18 +153,54 @@ def followup_list(request):
         if sort != key and key in ("next", "customer", "owner", "closing", "stage"):
             nxt = "asc"
         sort_links[key] = urlencode({**keep, "sort": key, "dir": nxt})
-    owners = (SalesFollowup.objects.exclude(owner_name="").values_list("owner_name", flat=True)
+    owners = (SalesFollowup.objects.filter(company=company).exclude(owner_name="").values_list("owner_name", flat=True)
               .distinct().order_by("owner_name"))
-    stages = (SalesFollowup.objects.exclude(crm_stage="").values_list("crm_stage", flat=True)
+    stages = (SalesFollowup.objects.filter(company=company).exclude(crm_stage="").values_list("crm_stage", flat=True)
               .distinct().order_by("crm_stage"))
-    conn = CrmConnection.objects.filter(company="FFI").first()
+    conn = CrmConnection.objects.filter(company=company).first()
     return render(request, "sales_followup/list.html", _ctx(
-        request, page=page, q=q, view=view, cards=cards, f_quote=f_quote, f_owner=f_owner, f_stage=f_stage,
+        request, company=company, company_name=COMPANY_NAMES.get(company, company), nav=f"list-{company}", page=page, q=q, view=view, cards=cards, f_quote=f_quote, f_owner=f_owner, f_stage=f_stage,
         f_due=f_due, sort=sort, direction=direction, owners=list(owners), stages=list(stages),
         filters_qs=filters_qs, page_qs=urlencode({**keep, **({"sort": sort, "dir": direction} if sort else {})}),
         sort_links=sort_links, conn=conn,
         card_qs=urlencode({**{k: v for k, v in keep.items() if k != "view"}, **({"sort": sort, "dir": direction} if sort else {})}),
         any_filter=bool(q or f_quote or f_owner or f_stage or f_due)))
+
+
+@login_required
+def followed_up(request):
+    """Every follow-up logged (one row per log), newest first, with filters."""
+    if not services.can_use(request.user):
+        return _forbid()
+    from urllib.parse import urlencode
+    g = request.GET
+    q, outcome, by, company = g.get("q", "").strip(), g.get("outcome", ""), g.get("by", ""), g.get("company", "")
+    d_from, d_to = _parse_date(g.get("from")), _parse_date(g.get("to"))
+    qs = FollowupEntry.objects.select_related("followup", "created_by")
+    if company in COMPANY_NAMES:
+        qs = qs.filter(followup__company=company)
+    if q:
+        qs = qs.filter(Q(followup__enquiry_no__icontains=q) | Q(followup__customer_name__icontains=q)
+                       | Q(followup__deal_name__icontains=q) | Q(contacted__icontains=q) | Q(update_text__icontains=q))
+    if outcome:
+        qs = qs.filter(status=outcome)
+    if by.isdigit():
+        qs = qs.filter(created_by_id=int(by))
+    if d_from:
+        qs = qs.filter(date__gte=d_from)
+    if d_to:
+        qs = qs.filter(date__lte=d_to)
+    qs = qs.order_by("-date", "-created_at")
+    total = qs.count()
+    enquiries = qs.values("followup_id").distinct().count()
+    page = Paginator(qs, 50).get_page(g.get("page"))
+    keep = {k: v for k, v in {"q": q, "outcome": outcome, "by": by, "company": company,
+                                "from": g.get("from", ""), "to": g.get("to", "")}.items() if v}
+    loggers = (User.objects.filter(pk__in=FollowupEntry.objects.values("created_by_id")).order_by("full_name", "email"))
+    return render(request, "sales_followup/followed_up.html", _ctx(
+        request, nav="done", page=page, total=total, enquiries=enquiries, q=q, outcome=outcome, by=by,
+        company=company, d_from=g.get("from", ""), d_to=g.get("to", ""), loggers=loggers,
+        companies=COMPANY_NAMES, page_qs=urlencode(keep), any_filter=bool(keep)))
 
 
 @login_required

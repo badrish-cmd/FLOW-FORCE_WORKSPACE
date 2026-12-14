@@ -25,8 +25,21 @@ SCOPES = ",".join([
     "ZohoCRM.modules.accounts.READ",
     "ZohoCRM.users.READ",
 ])
-FIELDS = ("id, Enquiry_reference_No, Deal_Name, Account_Name.Account_Name, Owner.first_name, Owner.last_name, "
-          "Owner.email, Stage, Product_Group, Sales_Referrel, Closing_Date, Created_Time")
+# the two CRMs name two fields differently: {company: (enquiry no. field, referral field)}
+CRM_FIELDS = {"FFI": ("Enquiry_reference_No", "Sales_Referrel"), "FFE": ("Enquiry_No", "Lead_Source")}
+
+
+def enq_field(company):
+    return CRM_FIELDS.get(company, CRM_FIELDS["FFI"])[0]
+
+
+def fields(company="FFI"):
+    enq, ref = CRM_FIELDS.get(company, CRM_FIELDS["FFI"])
+    return (f"id, {enq}, Deal_Name, Account_Name.Account_Name, Owner.first_name, Owner.last_name, "
+            f"Owner.email, Stage, Product_Group, {ref}, Closing_Date, Created_Time")
+
+
+FIELDS = fields("FFI")
 PAGE = 200
 ENQ_RE = re.compile(r"ENQ/\d{4}/\d{1,2}/\d+", re.I)
 
@@ -122,7 +135,7 @@ def coql(conn, query):
 def fetch_deals(conn, since):
     rows, offset = [], 0
     while True:
-        batch, more = coql(conn, f"select {FIELDS} from Deals where Created_Time >= '{since:%Y-%m-%d}T00:00:00+00:00' "
+        batch, more = coql(conn, f"select {fields(conn.company)} from Deals where Created_Time >= '{since:%Y-%m-%d}T00:00:00+00:00' "
                                  f"order by Created_Time desc limit {offset}, {PAGE}")
         rows += batch
         offset += PAGE
@@ -134,7 +147,7 @@ def fetch_deals_by_enquiry(conn, numbers):
     rows, numbers = [], sorted(set(numbers))
     for i in range(0, len(numbers), 50):
         chunk = ", ".join("'" + n.replace("'", "") + "'" for n in numbers[i:i + 50])
-        batch, _ = coql(conn, f"select {FIELDS} from Deals where Enquiry_reference_No in ({chunk}) limit 0, 200")
+        batch, _ = coql(conn, f"select {fields(conn.company)} from Deals where {enq_field(conn.company)} in ({chunk}) limit 0, 200")
         rows += batch
     return rows
 
@@ -173,18 +186,18 @@ def _d(value):
         return None
 
 
-def deal_values(d):
+def deal_values(d, company="FFI"):
     first, last = (d.get("Owner.first_name") or "").strip(), (d.get("Owner.last_name") or "").strip()
     return {
         "crm_id": str(d.get("id") or ""),
-        "enquiry_no": (d.get("Enquiry_reference_No") or "").strip(),
+        "enquiry_no": str(d.get(enq_field(company)) or "").strip(),
         "deal_name": (d.get("Deal_Name") or "")[:255],
         "customer_name": (d.get("Account_Name.Account_Name") or "")[:255],
         "owner_name": " ".join(x for x in (first, last) if x)[:120],
         "owner_email": (d.get("Owner.email") or "")[:254],
         "crm_stage": (d.get("Stage") or "")[:60],
         "product_group": (d.get("Product_Group") or "")[:100],
-        "sales_referral": (d.get("Sales_Referrel") or "")[:60],
+        "sales_referral": str(d.get(CRM_FIELDS.get(company, CRM_FIELDS["FFI"])[1]) or "")[:60],
         "closing_date": _d(d.get("Closing_Date")),
         "crm_created": _d(d.get("Created_Time")),
     }
@@ -265,7 +278,7 @@ def pull(company="FFI"):
         by_enq = {f.enquiry_no.upper(): f for f in rows}
         seen = set()
         for d in deals:
-            f = apply_deal(company, deal_values(d), by_crm, by_enq, now)
+            f = apply_deal(company, deal_values(d, company), by_crm, by_enq, now)
             if f:
                 seen.add(f.crm_id)
         # open quote rows whose deal is older than the pull window: look them up by enquiry no.
@@ -274,7 +287,7 @@ def pull(company="FFI"):
         if leftovers:
             try:
                 for d in fetch_deals_by_enquiry(conn, leftovers):
-                    f = apply_deal(company, deal_values(d), by_crm, by_enq, now)
+                    f = apply_deal(company, deal_values(d, company), by_crm, by_enq, now)
                     if f:
                         seen.add(f.crm_id)
             except zoho.ZohoError as e:

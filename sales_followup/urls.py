@@ -6,6 +6,8 @@ app_name = "sales_followup"
 
 urlpatterns = [
     path("", views.followup_list, name="list"),
+    path("ffe/", views.followup_list, {"company": "FFE"}, name="list_ffe"),
+    path("followed-up/", views.followed_up, name="followed_up"),
     path("monitor/", views.monitor, name="monitor"),
     path("access/", views.team_access, name="access"),
     path("crm/connect/", views.crm_connect, name="crm_connect"),
