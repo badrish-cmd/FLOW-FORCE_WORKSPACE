@@ -806,3 +806,46 @@ class IssueMailRecipientsTests(WOBase):
         self.assertIn("esthie.engela@flow-force.com", to)
         self.assertIn("was approved and issued", to["esthie.engela@flow-force.com"].alternatives[0][0])
         self.assertTrue(any(a[0].endswith(".pdf") for a in to["esthie.engela@flow-force.com"].attachments))
+
+
+class FfeWorkOrderTests(WOBase):
+    def _ffe_pid(self):
+        from tables.models import CellValue, Column, Row, Table
+        t = Table.objects.get(name="LIST PID - PT FLOW FORCE ENGINEERING INDONESIA")
+        have = {c.name for c in t.columns.all()}
+        for i, n in enumerate(["PO", "DESCRIPTION", "PROJECT/SUPPLY", "DELIVERY_ADDRESS", "COMPANY_NAME", "QTY",
+                               "UNIT_MEASUREMENT", "PID", "S_NO"]):
+            if n not in have:
+                Column.objects.create(table=t, name=n, data_type="TEXT", position=60 + i)
+        cols = {c.name: c for c in t.columns.all()}
+        r = Row.objects.create(table=t, created_by=self.admin)
+        for k, v in {"S_NO": 76, "PID": "076", "PO": "PO-FFE-9", "COMPANY_NAME": "PT. Etika Dairies Indonesia",
+                     "DESCRIPTION": "SS304 plunger coupling", "QTY": "2", "UNIT_MEASUREMENT": "pcs",
+                     "PROJECT/SUPPLY": "SUPPLY", "DELIVERY_ADDRESS": "Etika plant"}.items():
+            CellValue.objects.create(row=r, column=cols[k], value=v, updated_by=self.admin)
+
+    def test_ffe_pid_loads_and_gets_ffe_number_and_header(self):
+        self._ffe_pid()
+        self.login(self.creator)
+        r = self.client.get(reverse("work_orders:create") + "?company=FFE")
+        self.assertContains(r, "PT Flow Force Engineering Indonesia")
+        self.assertContains(r, 'value="076"')
+        r = self.client.get(reverse("work_orders:create") + "?company=FFE&pid=076")
+        self.assertContains(r, "PT. Etika Dairies Indonesia")
+        self.assertContains(r, "SS304 plunger coupling")
+        r = self.client.post(reverse("work_orders:create"), {
+            "company": "FFE", "pid": "076", "wo_type": "SUPPLY", "customer_name": "PT. Etika Dairies Indonesia",
+            "line_desc": ["SS304 plunger coupling"], "line_qty": ["2"], "line_unit": ["pcs"], "line_row": [""]})
+        wo = WorkOrder.objects.latest("id")
+        self.assertEqual(wo.company, "FFE")
+        self.assertEqual(wo.pid_label, "FFE PID 076")
+        self.assertTrue(wo.pid_table.name.endswith("ENGINEERING INDONESIA"))
+        self.issue(wo)
+        self.assertEqual(wo.number, "WO-FFE-26-076")
+        from pypdf import PdfReader
+        import io
+        from .pdf_project import render_project_pdf
+        text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(render_project_pdf(wo))).pages)
+        self.assertIn("PT. Flow Force Engineering", text)
+        # FFI stays as before
+        self.assertEqual(self.create().company, "FFI")

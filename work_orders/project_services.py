@@ -52,13 +52,14 @@ def _txt(v, n=255):
 # ================================================================== create
 
 @transaction.atomic
-def create(user, *, wo_type, pid, is_internal, reference, data, lines, pid_head=None, copy_from=None):
+def create(user, *, wo_type, pid, is_internal, reference, data, lines, pid_head=None, copy_from=None, company="FFI"):
     if not base.can_create(user):
         raise WorkOrderError("You don't have permission to create work orders.")
     if wo_type not in D.TYPE_NAMES:
         raise WorkOrderError("Pick Project, Supply or Service.")
     wo = WorkOrder(layout=WorkOrder.LAYOUT_PROJECT, wo_type=wo_type, created_by=user, is_internal=is_internal,
-                   pid="INT" if is_internal else _txt(pid, 40), reference=_txt(reference))
+                   pid="INT" if is_internal else _txt(pid, 40), reference=_txt(reference),
+                   company=company if company in ("FFI", "FFE") else "FFI")
     if is_internal and not wo.reference:
         raise WorkOrderError("Type the internal reference (what / where the work order is for).")
     if not is_internal and not wo.pid:

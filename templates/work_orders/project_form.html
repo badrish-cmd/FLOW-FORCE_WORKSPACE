@@ -9,11 +9,16 @@
     </div>
 
     {% if p.step == 1 %}
+    <div class="mb-3 flex max-w-2xl items-center gap-2 text-sm">
+        <span class="font-semibold text-slate-600">Company:</span>
+        {% for c, n in company_names.items %}<a href="?company={{ c }}" class="rounded-lg px-3 py-1.5 font-semibold {% if p.company == c %}bg-slate-800 text-white{% else %}border border-slate-300 bg-white text-slate-700 hover:bg-slate-50{% endif %}">{{ c }} · {{ n }}</a>{% endfor %}
+    </div>
     <form method="get" class="max-w-2xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <input type="hidden" name="company" value="{{ p.company }}">
         <h2 class="mb-1 font-semibold text-slate-900">1. Pick the PID and the type</h2>
-        <p class="mb-3 text-sm text-slate-500">From LIST PID - PT Flow Force Indonesia. Customer, PO, addresses and item lines are filled in for you. Number when approved: WO-26-&lt;PID&gt;.</p>
+        <p class="mb-3 text-sm text-slate-500">From {% if p.company == 'FFE' %}LIST PID - PT Flow Force Engineering Indonesia{% else %}LIST PID - PT Flow Force Indonesia{% endif %}. Customer, PO, addresses and item lines are filled in for you. Number when approved: {% if p.company == 'FFE' %}WO-FFE-26-&lt;PID&gt;{% else %}WO-26-&lt;PID&gt;{% endif %}.</p>
         <div class="flex flex-wrap gap-2">
-            <input name="pid" list="pid-options" required autofocus placeholder="e.g. 1932" class="min-w-[160px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            <input name="pid" list="pid-options" required autofocus placeholder="{% if p.company == 'FFE' %}e.g. 076{% else %}e.g. 1932{% endif %}" class="min-w-[160px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
             <datalist id="pid-options">{% for pid, company in recent_pids %}<option value="{{ pid }}">{{ company }}</option>{% endfor %}</datalist>
             <select name="type" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">{% for k, v in types %}<option value="{{ k }}" {% if k == p.wo_type %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
             <select name="copy_from" class="rounded-lg border border-slate-300 px-3 py-2 text-sm" title="Copy stages, people, tasks and checklist from a previous work order">
@@ -25,9 +30,10 @@
     </form>
     <div class="mt-4 max-w-2xl rounded-xl border border-dashed border-slate-300 bg-white p-6">
         <h2 class="mb-1 font-semibold text-slate-900">Or: internal work order (no PID)</h2>
-        <p class="mb-3 text-sm text-slate-500">Type a reference; customer, addresses and items are typed by hand. Number: WO-26-INT-01.</p>
+        <p class="mb-3 text-sm text-slate-500">Type a reference; customer, addresses and items are typed by hand. Number: {% if p.company == 'FFE' %}WO-FFE-26-INT-01{% else %}WO-26-INT-01{% endif %}.</p>
         <form method="get" class="flex flex-wrap gap-2">
             <input type="hidden" name="internal" value="1">
+            <input type="hidden" name="company" value="{{ p.company }}">
             <input name="ref" required placeholder="e.g. Factory Cikarang - workshop repair" class="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
             <select name="type" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">{% for k, v in types %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
             <select name="copy_from" class="rounded-lg border border-slate-300 px-3 py-2 text-sm" title="Copy stages, people, tasks and checklist from a previous work order">
@@ -41,13 +47,14 @@
     <form method="post" enctype="multipart/form-data" id="wo-form" class="space-y-4">
         {% csrf_token %}
         <input type="hidden" name="pid" value="{{ p.pid }}">
+        <input type="hidden" name="company" value="{{ p.company }}">
         {% if not wo %}<input type="hidden" name="copy_from" value="{{ p.copy_from|default:'' }}">{% endif %}
         {% if p.copy_from and not wo %}<div class="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900"><i class="fas fa-copy mr-1"></i>Stages, people, tasks and checklist will be copied from the work order you picked. Dates and ticks are not copied.</div>{% endif %}
         {% if p.internal %}<input type="hidden" name="internal" value="1">{% endif %}
         <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                 {% if p.internal %}<h2 class="font-semibold text-slate-900"><span class="mr-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-white">INTERNAL</span> Internal work order (no PID)</h2>
-                {% else %}<h2 class="font-semibold text-slate-900">PID / JOB No. {{ p.pid }} · {{ p.customer_name }}</h2>{% endif %}
+                {% else %}<h2 class="font-semibold text-slate-900">{% if p.company == 'FFE' %}<span class="mr-1 rounded bg-indigo-600 px-2 py-0.5 text-xs text-white">FFE</span>{% endif %}PID / JOB No. {{ p.pid }} · {{ p.customer_name }}</h2>{% endif %}
                 {% if p.kind %}<span class="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">LIST PID: {{ p.kind }}</span>{% endif %}
             </div>
             <div class="mb-4 flex flex-wrap gap-2">

@@ -28,6 +28,14 @@ LOGO = os.path.join(os.path.dirname(__file__), "assets", "flowforce_logo.png")
 COMPANY = "PT. Flow Force Indonesia"
 ADDRESS = "Kawasan Industri Delta Silicon 5, Jl. Kenari 1 Blok G1 No.23D, Cikarang 17550, Indonesia"
 
+
+def company_header(wo):
+    """(name, address) printed on the work order for its company."""
+    from django.conf import settings
+    if getattr(wo, "company", "FFI") == "FFE":
+        return "PT. Flow Force Engineering", getattr(settings, "WORK_ORDER_FFE_ADDRESS", "") or ADDRESS
+    return COMPANY, ADDRESS
+
 INK = colors.HexColor("#111827")       # text
 NAVY = colors.HexColor("#1f2a44")      # headings / rules
 MUTED = colors.HexColor("#6b7280")     # labels
@@ -177,9 +185,10 @@ def _canvas_maker(wo):
                 self.drawImage(LOGO, LM, top - 11 * mm, width=46 * mm, height=46 * mm * 258 / 1200, mask="auto")
             self.setFillColor(MUTED)
             self.setFont("Helvetica-Bold", 7)
-            self.drawString(LM, top - 15 * mm, COMPANY)
+            cname, caddr = company_header(wo)
+            self.drawString(LM, top - 15 * mm, cname)
             self.setFont("Helvetica", 6.5)
-            self.drawString(LM, top - 18.2 * mm, ADDRESS)
+            self.drawString(LM, top - 18.2 * mm, caddr)
             # title
             self.setFillColor(NAVY)
             self.setFont("Helvetica-Bold", 17)
@@ -223,7 +232,7 @@ def _canvas_maker(wo):
             self.line(LM, 8 * mm, w - RM, 8 * mm)
             self.setFont("Helvetica", 6.3)
             self.setFillColor(MUTED)
-            self.drawString(LM, 5 * mm, f"{COMPANY}  ·  Internal document  ·  Computer-generated - names only, no signatures"
+            self.drawString(LM, 5 * mm, f"{company_header(wo)[0]}  ·  Internal document  ·  Computer-generated - names only, no signatures"
                                         f"  ·  Printed copies are uncontrolled")
             self.drawRightString(w - RM, 5 * mm, f"{wo_no}  ·  {wo.pid_label}  ·  Printed {printed}")
             self.restoreState()
@@ -373,7 +382,7 @@ def _page2(wo, depts):
 def render_project_pdf(wo):
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=LM, rightMargin=RM, topMargin=HEADER_H + 4 * mm,
-                            bottomMargin=11 * mm, title=f"Work Order {wo.number or 'DRAFT'}", author=COMPANY)
+                            bottomMargin=11 * mm, title=f"Work Order {wo.number or 'DRAFT'}", author=company_header(wo)[0])
     depts = list(wo.departments.select_related("team", "pic", "pic_person").prefetch_related(
         "members", "other_members", "items"))
     stages = stage_dates(list(wo.wo_stages.prefetch_related("people", "other_people")))

@@ -312,6 +312,7 @@ SALES_FOLLOWUP_CRM_COMPANIES = ['FFI', 'FFE']
 # Who to chase: quote not made yet / deal owned by "Marketing" (quote made -> the deal owner)
 SALES_FOLLOWUP_NO_QUOTE_CONTACTS = ['Uma sir', 'Priyanka']
 SALES_FOLLOWUP_MARKETING_CONTACTS = ['Adhika', 'Linda', 'Uma sir']  # info@flow-force.com, mktg@flow-force.com
+WORK_ORDER_FFE_ADDRESS = os.getenv('WORK_ORDER_FFE_ADDRESS', 'The Kensington Office Tower Unit C2, 3rd Floor, Jl. Boulevard Raya No.1, Kelapa Gading - 14240, Indonesia')
 WORK_ORDER_TICK_EMAILS = [e.strip() for e in os.getenv('WORK_ORDER_TICK_EMAILS', 'automation@flow-force.com,operations@flow-force.com').split(',') if e.strip()]
 VENDOR_ENQUIRY_REMARK_EMAILS = [e.strip() for e in os.getenv('VENDOR_ENQUIRY_REMARK_EMAILS', 'automation@flow-force.com').split(',') if e.strip()]
 VENDOR_QUOTE_APPROVED_EXTRA_EMAILS = [e.strip() for e in os.getenv('VENDOR_QUOTE_APPROVED_EXTRA_EMAILS', 'sourcing@flow-force.com,automation@flow-force.com').split(',') if e.strip()]

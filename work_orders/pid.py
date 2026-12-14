@@ -1,34 +1,49 @@
-"""Read PIDs from the LIST PID - PT FLOW FORCE INDONESIA table (read only)."""
+"""Read PIDs from the LIST PID tables (read only): FFI = LIST PID - PT FLOW FORCE INDONESIA,
+FFE = LIST PID - PT FLOW FORCE ENGINEERING INDONESIA."""
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 
+# column names; the FFE table uses the second spelling
 COLS = {
     "sno": "S_NO", "pid": "PID", "enquiry": "ENQUIRY_NO", "quotation": "QUOTATION_NO",
-    "combined": "ENQUIRY_NO/QUOTATION_NO", "so": "SALES_ORDER", "po": "CUSTOMER PO",
-    "date": "DATE", "company": "COMPANY_NAME", "desc_q": "DESCRIPTION_AS_QUOTATION", "desc_po": "DESCRIPTION_AS_PO",
+    "combined": "ENQUIRY_NO/QUOTATION_NO", "so": "SALES_ORDER", "po": ("CUSTOMER PO", "PO"),
+    "date": ("DATE", "DATE OF PO RECEIVED"), "company": "COMPANY_NAME", "desc_q": "DESCRIPTION_AS_QUOTATION",
+    "desc_po": ("DESCRIPTION_AS_PO", "DESCRIPTION"),
     "qty": "QTY", "unit": "UNIT_MEASUREMENT", "due_customer": "DUE_DATE_CUSTOMER", "due_ff": "DUE_DATE_FLOW_FORCE",
-    "kind": "SUPPLY/PROJECT", "invoice_address": "INVOICE_ADDRESS", "delivery_address": "DELIVERY_ADDRESS",
+    "kind": ("SUPPLY/PROJECT", "PROJECT/SUPPLY"), "invoice_address": "INVOICE_ADDRESS",
+    "delivery_address": "DELIVERY_ADDRESS",
 }
+COMPANIES = ("FFI", "FFE")
+TABLE_LABEL = {"FFI": "LIST PID - PT FLOW FORCE INDONESIA", "FFE": "LIST PID - PT FLOW FORCE ENGINEERING INDONESIA"}
 
 
-def pid_table():
+def clean_company(company):
+    return company if company in COMPANIES else "FFI"
+
+
+def pid_table(company="FFI"):
     from tables.models import Table
-    table_id = getattr(settings, "WORK_ORDER_PID_TABLE_ID", None)
+    company = clean_company(company)
+    table_id = getattr(settings, "WORK_ORDER_PID_TABLE_ID" if company == "FFI" else "WORK_ORDER_FFE_PID_TABLE_ID", None)
     qs = Table.objects.filter(is_active=True, job_type="LIST_PID")
     if table_id:
         return qs.filter(pk=table_id).first()
     for t in qs.order_by("id"):
         name = t.name.upper()
-        if "INDONESIA" in name and "ENGINEERING" not in name:
+        if "INDONESIA" in name and ("ENGINEERING" in name) == (company == "FFE"):
             return t
     return None
 
 
 def _columns(table):
     by_name = {c.name.strip().upper(): c for c in table.columns.all()}
-    return {k: by_name.get(v.upper()) for k, v in COLS.items()}
+    out = {}
+    for k, names in COLS.items():
+        names = names if isinstance(names, tuple) else (names,)
+        out[k] = next((by_name[n.upper()] for n in names if n.upper() in by_name), None)
+    return out
 
 
 def _s(v):
@@ -68,10 +83,10 @@ def _values(table, cols, row_ids, keys):
     return out
 
 
-def recent_pids(limit=300):
-    """[(pid, company)] newest first, for the PID picker."""
+def recent_pids(limit=300, company="FFI"):
+    """[(pid, customer)] newest first, for the PID picker."""
     from tables.models import CellValue
-    table = pid_table()
+    table = pid_table(company)
     if not table:
         return []
     cols = _columns(table)
@@ -93,12 +108,13 @@ def recent_pids(limit=300):
     return [(p, _s(comp.get(rid, {}).get("company"))) for p, rid in out]
 
 
-def load_pid(pid):
+def load_pid(pid, company="FFI"):
     """Header + item lines of a PID. Item rows right after it with an empty PID and the same customer PO
     belong to it too (that's how LIST PID is typed). Returns None if the PID isn't found."""
     from tables.models import CellValue, Row
     pid = _s(pid)
-    table = pid_table()
+    company = clean_company(company)
+    table = pid_table(company)
     if not pid or not table:
         return None
     cols = _columns(table)
@@ -137,7 +153,7 @@ def load_pid(pid):
         from tables.enq_split import split_enquiry_quotation
         enq, quo = split_enquiry_quotation(clean(first.get("combined")))
     head = {
-        "pid": pid, "table_id": table.id, "row_ids": picked,
+        "pid": pid, "company": company, "table_id": table.id, "row_ids": picked,
         "customer_name": _s(first.get("company")), "invoice_address": _s(first.get("invoice_address")),
         "delivery_address": _s(first.get("delivery_address")), "order_date": _date(first.get("date")),
         "required_by": _date(first.get("due_ff")) or _date(first.get("due_customer")),

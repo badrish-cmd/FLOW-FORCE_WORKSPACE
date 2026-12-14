@@ -53,8 +53,11 @@ def _header_post(P):
 
 
 def _form(request, wo, p):
+    company = pid_svc.clean_company(wo.company if wo else p.get("company"))
+    p.setdefault("company", company)
     return render(request, "work_orders/project_form.html", _ctx(
-        request, wo=wo, p=p, types=D.TYPES, employees=services.employees(), recent_pids=pid_svc.recent_pids(),
+        request, wo=wo, p=p, types=D.TYPES, employees=services.employees(), recent_pids=pid_svc.recent_pids(company=company),
+        pid_tables=pid_svc.TABLE_LABEL, company_names=dict(WorkOrder.COMPANY_CHOICES),
         copy_sources=ps.copy_sources()[:200]))
 
 
@@ -71,17 +74,19 @@ def create(request):
         data, lines = _header_post(request.POST)
         internal = request.POST.get("internal") == "1"
         pid = request.POST.get("pid", "").strip()
-        head = None if internal else pid_svc.load_pid(pid)
+        company = pid_svc.clean_company(request.POST.get("company"))
+        head = None if internal else pid_svc.load_pid(pid, company)
         try:
             for f in request.FILES.getlist("files"):
                 services.validate_file(f)
             wo = ps.create(request.user, wo_type=data["wo_type"], pid=pid, is_internal=internal,
                            reference=data["reference"], data=data, lines=lines, pid_head=head,
-                           copy_from=_copy_src(request.POST.get("copy_from")))
+                           copy_from=_copy_src(request.POST.get("copy_from")), company=company)
             services._add_files(wo, request.FILES.getlist("files"), request.user)
         except services.WorkOrderError as e:
             messages.error(request, str(e))
-            p = dict(data, pid=pid, internal=internal, lines=lines, step=2, copy_from=request.POST.get("copy_from", ""))
+            p = dict(data, pid=pid, internal=internal, lines=lines, step=2, copy_from=request.POST.get("copy_from", ""),
+                     company=company)
             return _form(request, None, p)
         if request.POST.get("copy_from"):
             messages.success(request, "Draft created - stages, people, tasks and checklist copied. Check them, then "
@@ -93,20 +98,21 @@ def create(request):
     pid = request.GET.get("pid", "").strip()
     wo_type = request.GET.get("type", D.TYPE_PROJECT)
     copy_from = request.GET.get("copy_from", "")
+    company = pid_svc.clean_company(request.GET.get("company"))
     if request.GET.get("internal") == "1":
         p = {"step": 2, "internal": True, "reference": request.GET.get("ref", "").strip(), "pid": "INT",
-             "customer_name": "PT. Flow Force Indonesia", "wo_type": wo_type, "lines": [{"description": ""}],
-             "copy_from": copy_from}
+             "customer_name": dict(WorkOrder.COMPANY_CHOICES)[company], "wo_type": wo_type,
+             "lines": [{"description": ""}], "copy_from": copy_from, "company": company}
         return _form(request, None, p)
     if pid:
-        head = pid_svc.load_pid(pid)
+        head = pid_svc.load_pid(pid, company)
         if head:
             head.update({"step": 2, "wo_type": wo_type, "project_manager": str(request.user.id), "copy_from": copy_from})
             if (head.get("kind") or "").upper().startswith("SUPPL") and "type" not in request.GET:
                 head["wo_type"] = D.TYPE_SUPPLY
             return _form(request, None, head)
-        messages.error(request, f"PID {pid} not found in LIST PID - PT FLOW FORCE INDONESIA.")
-    return _form(request, None, {"step": 1, "wo_type": wo_type})
+        messages.error(request, f"PID {pid} not found in {pid_svc.TABLE_LABEL[company]}.")
+    return _form(request, None, {"step": 1, "wo_type": wo_type, "company": company})
 
 
 @login_required

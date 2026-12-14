@@ -194,13 +194,16 @@ def next_number(wo, year=None):
     yy = year % 100
     pid = "".join(ch for ch in wo.pid if ch.isalnum()) or "0"
     if wo.is_project:
-        counter, _ = NumberCounter.objects.select_for_update().get_or_create(year=year, pid=pid, team_code="")
+        ffe = getattr(wo, "company", "FFI") == "FFE"        # FFE: WO-FFE-26-001
+        pre = "WO-FFE" if ffe else "WO"
+        counter, _ = NumberCounter.objects.select_for_update().get_or_create(
+            year=year, pid=("FFE-" + pid) if ffe else pid, team_code="")
         while True:
             counter.last += 1
             if wo.is_internal:
-                base = f"WO-{yy:02d}-{pid}-{counter.last:02d}"
+                base = f"{pre}-{yy:02d}-{pid}-{counter.last:02d}"
             else:   # a second work order for the same PID (e.g. the first was cancelled) gets -2, -3 ...
-                base = f"WO-{yy:02d}-{pid}" + (f"-{counter.last}" if counter.last > 1 else "")
+                base = f"{pre}-{yy:02d}-{pid}" + (f"-{counter.last}" if counter.last > 1 else "")
             if not WorkOrder.objects.filter(base_number=base).exists():
                 break
         counter.save(update_fields=["last"])

@@ -175,6 +175,8 @@ class WorkOrder(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT, db_index=True)
 
     # From LIST PID (internal work orders have pid "INT" and a typed reference)
+    COMPANY_CHOICES = [("FFI", "PT. Flow Force Indonesia"), ("FFE", "PT. Flow Force Engineering")]
+    company = models.CharField(max_length=5, choices=COMPANY_CHOICES, default="FFI", db_index=True)
     pid = models.CharField(max_length=40, db_index=True)
     is_internal = models.BooleanField(default=False)
     reference = models.CharField(max_length=255, blank=True, help_text="Internal work order: what / where it is for")
@@ -238,7 +240,12 @@ class WorkOrder(models.Model):
 
     @property
     def pid_label(self):
-        return f"Internal - {self.reference}" if self.is_internal else f"PID {self.pid}"
+        pre = "FFE " if self.company == "FFE" else ""
+        return f"{pre}Internal - {self.reference}" if self.is_internal else f"{pre}PID {self.pid}"
+
+    @property
+    def company_name(self):
+        return dict(self.COMPANY_CHOICES).get(self.company, "PT. Flow Force Indonesia")
 
     @property
     def is_editable(self):
