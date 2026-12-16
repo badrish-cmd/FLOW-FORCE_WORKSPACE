@@ -743,6 +743,24 @@
                                 <input type="checkbox" :value="row.id" x-model="selectedRowIds" class="rounded-md border-slate-300 text-blue-600 focus:ring-blue-500 h-4 w-4">
                             </td>
                             {% for col in table.columns.all %}
+                            {% if col.data_type == 'FILE' %}
+                            <td class="p-2 border-r border-slate-100/60 text-xs align-middle min-w-[190px]">
+                                <div class="flex flex-col gap-1">
+                                    <template x-for="f in cellFiles(row, '{{ col.name|escapejs }}')" :key="f.id">
+                                        <div class="flex items-center gap-1">
+                                            <a :href="f.url" target="_blank" class="max-w-[160px] truncate text-blue-700 hover:underline" :title="f.name"><i class="fas fa-paperclip mr-1 text-slate-400"></i><span x-text="f.name"></span></a>
+                                            {% if has_edit_access %}<button type="button" @click.stop="deleteCellFile(row, f)" class="text-slate-300 hover:text-rose-600" title="Remove file"><i class="fas fa-times text-[10px]"></i></button>{% endif %}
+                                        </div>
+                                    </template>
+                                    {% if not table_inactive or has_admin_access %}
+                                    <label class="cursor-pointer text-[11px] font-semibold text-blue-600 hover:underline" :class="uploadingCell === row.id + '-{{ col.id }}' ? 'opacity-50 pointer-events-none' : ''">
+                                        <i class="fas fa-upload mr-1"></i><span x-text="uploadingCell === row.id + '-{{ col.id }}' ? 'Uploading...' : 'Upload'"></span>
+                                        <input type="file" multiple class="hidden" @change="uploadCellFiles(row, {{ col.id }}, $event)">
+                                    </label>
+                                    {% endif %}
+                                </div>
+                            </td>
+                            {% else %}
                             <template x-if="isJobGroupFirst(row, rowIndex, '{{ col.name }}')">
                              <td :rowspan="getJobGroupSpan(row, rowIndex, '{{ col.name }}')"
                                   class="p-0 border-r border-slate-100/60 text-xs sm:text-sm align-middle relative group"
@@ -775,7 +793,10 @@
                                                      @change="editingRowValues['{{ col.name }}'] = $event.target.checked ? 'true' : 'false'"
                                                      class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-slate-300 rounded-md">
                                           </template>
-                                          <template x-if="'{{ col.data_type }}' !== 'DATE' && '{{ col.data_type }}' !== 'DATETIME' && '{{ col.data_type }}' !== 'DROPDOWN' && '{{ col.data_type }}' !== 'CHECKBOX'">
+                                          <template x-if="'{{ col.data_type }}' === 'TIME'">
+                                              <input type="time" x-model="editingRowValues['{{ col.name }}']" class="w-full bg-white border border-[#D1D5DB] hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-slate-900 rounded-lg p-1.5 text-xs outline-none shadow-2xs transition-all font-medium">
+                                          </template>
+                                          <template x-if="'{{ col.data_type }}' !== 'DATE' && '{{ col.data_type }}' !== 'DATETIME' && '{{ col.data_type }}' !== 'DROPDOWN' && '{{ col.data_type }}' !== 'CHECKBOX' && '{{ col.data_type }}' !== 'TIME'">
                                               <div>
                                                   <template x-if="isMultilineColumn('{{ col.name }}')">
                                                       <textarea x-model="editingRowValues['{{ col.name }}']"
@@ -893,7 +914,10 @@
                                                   </template>
                                               </select>
                                           </template>
-                                          <template x-if="'{{ col.data_type }}' !== 'DATE' && '{{ col.data_type }}' !== 'DATETIME' && '{{ col.data_type }}' !== 'DROPDOWN'">
+                                          <template x-if="'{{ col.data_type }}' === 'TIME'">
+                                              <input type="time" x-model="editingValue" @keydown.enter="$event.target.blur()" @keydown.escape="cancelEdit" @blur="saveCell" class="w-full bg-white border border-[#D1D5DB] hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-slate-900 rounded-lg p-1.5 text-xs outline-none shadow-2xs transition-all font-medium">
+                                          </template>
+                                          <template x-if="'{{ col.data_type }}' !== 'DATE' && '{{ col.data_type }}' !== 'DATETIME' && '{{ col.data_type }}' !== 'DROPDOWN' && '{{ col.data_type }}' !== 'TIME'">
                                               <div>
                                                   <template x-if="isMultilineColumn('{{ col.name }}')">
                                                       <textarea x-model="editingValue" 
@@ -920,6 +944,7 @@
                                   </div>
                               </td>
                             </template>
+                            {% endif %}
                               {% endfor %}
                               <td class="px-4 py-2 whitespace-nowrap text-xs text-slate-500 align-middle">
                                   <div class="flex items-center gap-1.5">
@@ -995,7 +1020,7 @@
                           {% for col in table.columns.all %}
                           <td class="p-2 border-r border-slate-200/80 text-xs"
                               :class="isMultilineColumn('{{ col.name }}') ? 'min-w-[280px] align-top' : 'whitespace-nowrap align-middle'">
-                              {% if col.name == 'S_NO' %}
+                              {% if col.name == 'S_NO' or col.role == 's_no' %}
                                   <div class="px-2 text-slate-400 font-semibold text-center">+</div>
                               {% elif col.name == 'TASK_NAME' or col.name == 'CUSTOMER_NAME' or col.name == 'TOOL_NAME' or col.name == 'ENQUIRY_NO' or col.name == 'ENQUIRY_NO/QUOTATION_NO' %}
                                   {% if col.data_type == 'DROPDOWN' %}
@@ -1010,8 +1035,12 @@
                                   {% endif %}
                               {% elif col.name == 'DUE_DATE' or col.name == 'VISIT_DATE' or col.name == 'FOLLOW_UP_DATE' or col.name == 'RETURN_DATE' or col.name == 'ISSUE_DATE' or col.name == 'DUE_DATE_FLOW_FORCE' or col.name == 'DUE_DATE_CUSTOMER' %}
                                   <input type="date" x-model="newRowCells['{{ col.name }}']" class="w-full bg-white border border-[#D1D5DB] hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-slate-900 rounded-lg p-1.5 text-xs outline-none shadow-2xs transition-all font-medium">
-                              {% elif col.name == 'DATE' %}
+                              {% elif col.name == 'DATE' or col.role == 'entry_date' or col.role == 'report_due' %}
                                   <div class="px-2 py-1 text-slate-400 text-xs italic">Auto</div>
+                              {% elif col.data_type == 'FILE' %}
+                                  <div class="px-2 py-1 text-slate-400 text-xs italic">Upload after saving</div>
+                              {% elif col.data_type == 'TIME' %}
+                                  <input type="time" x-model="newRowCells['{{ col.name }}']" class="w-full bg-white border border-[#D1D5DB] hover:border-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 text-slate-900 rounded-lg p-1.5 text-xs outline-none shadow-2xs transition-all font-medium">
                               {% elif col.name == 'DAYS_OVERDUE' %}
                                   <div class="px-2 py-1 text-amber-600 text-xs italic font-medium">Auto (0)</div>
                               {% elif col.name == 'INITIAL_MAIL' or col.name == 'ALERT_MAIL' %}
@@ -1110,6 +1139,8 @@
                             <option value="TEXT">Text</option>
                             <option value="NUMBER">Number</option>
                             <option value="DATE">Date</option>
+                            <option value="TIME">Time</option>
+                            <option value="FILE">File upload</option>
                             <option value="DATETIME">Datetime</option>
                             <option value="CHECKBOX">Checkbox</option>
                             <option value="DROPDOWN">Dropdown</option>
@@ -1201,6 +1232,8 @@
                             <option value="TEXT">Text</option>
                             <option value="NUMBER">Number</option>
                             <option value="DATE">Date</option>
+                            <option value="TIME">Time</option>
+                            <option value="FILE">File upload</option>
                             <option value="DATETIME">Datetime</option>
                             <option value="CHECKBOX">Checkbox</option>
                             <option value="DROPDOWN">Dropdown</option>
@@ -2058,9 +2091,15 @@
                                 <span class="text-[10px] text-slate-400 font-semibold" x-text="`${columns.filter(c => c.name !== 'S_NO').length} field(s)`"></span>
                             </div>
 
-                            <template x-for="col in columns.filter(c => c.name !== 'S_NO')" :key="col.id">
+                            <template x-for="col in columns.filter(c => c.name !== 'S_NO' && c.role !== 's_no')" :key="col.id">
                                 <div class="space-y-1">
-                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide" x-text="col.name"></label>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide"><span x-text="col.name"></span><span x-show="col.is_mandatory" class="text-rose-500"> *</span></label>
+                                    <template x-if="col.data_type === 'TIME'">
+                                        <input type="time" x-model="recordFormValues[col.name]" class="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+                                    </template>
+                                    <template x-if="col.data_type === 'FILE'">
+                                        <p class="rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500"><i class="fas fa-upload mr-1"></i>Upload files in the table (Upload link in this column) after saving.</p>
+                                    </template>
                                     <template x-if="col.data_type === 'DATE' || col.data_type === 'DATETIME'">
                                         <input type="date" x-model="recordFormValues[col.name]" class="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
                                     </template>
@@ -2078,7 +2117,7 @@
                                     <template x-if="col.data_type === 'CHECKBOX'">
                                         <input type="checkbox" :checked="recordFormValues[col.name] === 'true' || recordFormValues[col.name] === true" @change="recordFormValues[col.name] = $event.target.checked ? 'true' : 'false'" class="h-4 w-4 text-blue-600 rounded">
                                     </template>
-                                    <template x-if="col.data_type !== 'DATE' && col.data_type !== 'DATETIME' && col.data_type !== 'NUMBER' && col.data_type !== 'DROPDOWN' && col.data_type !== 'CHECKBOX'">
+                                    <template x-if="col.data_type !== 'DATE' && col.data_type !== 'DATETIME' && col.data_type !== 'NUMBER' && col.data_type !== 'DROPDOWN' && col.data_type !== 'CHECKBOX' && col.data_type !== 'TIME' && col.data_type !== 'FILE'">
                                         <div>
                                             <template x-if="isMultilineColumn(col.name)">
                                                 <textarea x-model="recordFormValues[col.name]" rows="3" :placeholder="col.name" class="w-full bg-white border border-slate-300 rounded-lg p-3 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 resize-y"></textarea>
@@ -3061,6 +3100,50 @@ comments: [],
                 return cellDate < today;
             },
 
+            uploadingCell: null,
+
+            cellFiles(row, colName) {
+                const v = this.getCellValue(row, colName);
+                return Array.isArray(v) ? v : [];
+            },
+
+            _setCellLocal(row, colName, value) {
+                if (row.cells_dict) row.cells_dict[colName] = value;
+                const cell = row.cells ? row.cells.find(c => c.column_name === colName) : null;
+                if (cell) cell.value = value;
+                else if (row.cells) row.cells.push({column_name: colName, value: value});
+            },
+
+            async uploadCellFiles(row, colId, event) {
+                const files = Array.from(event.target.files || []);
+                event.target.value = '';
+                if (!files.length) return;
+                const fd = new FormData();
+                fd.append('column', colId);
+                files.forEach(f => fd.append('files', f));
+                this.uploadingCell = row.id + '-' + colId;
+                try {
+                    const res = await fetch(`/tables/api/rows/${row.id}/files/`, {
+                        method: 'POST', headers: {'X-CSRFToken': '{{ csrf_token }}'}, body: fd});
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) { alert(data.error || 'Upload failed'); return; }
+                    await this.fetchRows(true);
+                } catch (err) {
+                    alert('Upload failed: ' + err);
+                } finally {
+                    this.uploadingCell = null;
+                }
+            },
+
+            async deleteCellFile(row, f) {
+                if (!confirm(`Remove ${f.name}?`)) return;
+                const res = await fetch(`/tables/api/rows/${row.id}/files/${f.id}/delete/`, {
+                    method: 'POST', headers: {'X-CSRFToken': '{{ csrf_token }}'}});
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) { alert(data.error || 'Could not remove the file'); return; }
+                await this.fetchRows(true);
+            },
+
             getCellValue(row, columnName) {
                 if (row.cells_dict && columnName in row.cells_dict) {
                     return row.cells_dict[columnName];
@@ -3473,7 +3556,7 @@ comments: [],
 
                 if (isInvalid) {
                     if (isSales) {
-                        alert("{% if name_col == 'TASK_NAME' %}Task Name{% else %}Customer Name{% endif %} and {% if reminder_col == 'VISIT_DATE' %}Visit Date{% else %}Follow-up Date{% endif %} are mandatory fields.");
+                        alert("{% if name_col == 'TASK_NAME' %}Task Name{% else %}Customer Name{% endif %} and {% if is_site_visit %}{{ reminder_col }}{% else %}Follow-up Date{% endif %} are mandatory fields.");
                     } else if (isLogs) {
                         alert("Tool Name is a mandatory field.");
                     } else if (isListPid) {

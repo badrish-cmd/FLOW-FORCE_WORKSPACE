@@ -152,12 +152,23 @@ class CellMutationService:
                 if perm != "EDITABLE":
                     raise CellPermissionDeniedError(f"Column {column.name} is read-only or hidden for you")
 
+        if column.data_type == "FILE":
+            raise CellValidationError("Use the upload button to add or remove files")
+        if column.data_type == "TIME":
+            from tables import site_visit
+            value = site_visit.parse_time(value)
+            if value is None:
+                raise CellValidationError("Use a time like 09:30")
+
         # Update CellValue
         cell, created = CellValue.objects.update_or_create(
             row=row,
             column=column,
             defaults={"value": value, "updated_by": user},
         )
+        if table.job_type == "SITE_VISIT" and column.role:
+            from tables import site_visit
+            site_visit.sync_row(row, user, changed_role=column.role)
 
         # Sync System Columns with Task Model if necessary
         is_list_pid = (table.job_type == "LIST_PID")

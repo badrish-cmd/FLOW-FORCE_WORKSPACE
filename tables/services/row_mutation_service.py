@@ -86,12 +86,23 @@ class RowMutationService:
                     if perm != "EDITABLE":
                         continue
 
+            if column.data_type == "FILE":
+                continue                          # files change only through upload / delete
+            if column.data_type == "TIME":
+                from tables import site_visit
+                value = site_visit.parse_time(value)
+                if value is None:
+                    raise RowValidationError(f"{column.name}: use a time like 09:30")
+
             # Update CellValue
             CellValue.objects.update_or_create(
                 row=row, column=column,
                 defaults={"value": value, "updated_by": user}
             )
             updated_columns.append(column.name)
+            if table.job_type == "SITE_VISIT" and column.role:
+                from tables import site_visit
+                site_visit.sync_row(row, user, changed_role=column.role)
 
             # Sync System Columns with Task Model if necessary
             is_list_pid = (table.job_type == "LIST_PID")

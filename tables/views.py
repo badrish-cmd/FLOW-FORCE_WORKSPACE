@@ -1150,6 +1150,83 @@ class RowViewSet(viewsets.ModelViewSet):
 
         return Response(RowSerializer(row).data, status=status.HTTP_200_OK)
 
+    @action(detail=True, methods=["post"], url_path="files")
+    @transaction.atomic
+    def upload_files(self, request, pk=None):
+        """Upload one or more files into a FILE column cell (e.g. the site visit report)."""
+        import os
+        from .models import CellFile
+        from . import site_visit
+        from .permissions import is_read_only
+        row = get_object_or_404(Row, pk=pk)
+        column = get_object_or_404(Column, pk=request.data.get("column"), table=row.table)
+        task = getattr(row, "task", None)
+        assigned = bool(task and task.assigned_to.filter(id=request.user.id).exists())
+        if is_read_only(request.user, row.table) or not (has_table_access(request.user, row.table, "EDIT") or assigned):
+            return Response({"error": "No edit access to this table"}, status=status.HTTP_403_FORBIDDEN)
+        if column.data_type != "FILE":
+            return Response({"error": "This column does not take files"}, status=status.HTTP_400_BAD_REQUEST)
+        files = request.FILES.getlist("files")
+        if not files:
+            return Response({"error": "Pick a file"}, status=status.HTTP_400_BAD_REQUEST)
+        for f in files:
+            ext = os.path.splitext(f.name)[1].lower()
+            if ext not in FILE_EXT:
+                return Response({"error": f"{f.name}: file type not allowed"}, status=status.HTTP_400_BAD_REQUEST)
+            if f.size > FILE_MAX_MB * 1024 * 1024:
+                return Response({"error": f"{f.name} is larger than {FILE_MAX_MB} MB"}, status=status.HTTP_400_BAD_REQUEST)
+        for f in files:
+            CellFile.objects.create(row=row, column=column, file=f, name=f.name[:255], size=f.size,
+                                    uploaded_by=request.user)
+        value = site_visit.refresh_file_cell(row, column, request.user)
+        if task:
+            ActivityLog.objects.create(task=task, action=f"Uploaded {len(files)} file(s) to {column.name}",
+                                       user=request.user, details={"files": [f.name for f in files]})
+        return Response({"value": value}, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="files/(?P<file_id>[0-9]+)/delete")
+    @transaction.atomic
+    def delete_file(self, request, pk=None, file_id=None):
+        from .models import CellFile
+        from . import site_visit
+        from .permissions import is_read_only
+        row = get_object_or_404(Row, pk=pk)
+        cf = get_object_or_404(CellFile, pk=file_id, row=row)
+        if is_read_only(request.user, row.table) or not has_table_access(request.user, row.table, "EDIT"):
+            return Response({"error": "No edit access to this table"}, status=status.HTTP_403_FORBIDDEN)
+        column, name = cf.column, cf.name
+        cf.file.delete(save=False)
+        cf.delete()
+        value = site_visit.refresh_file_cell(row, column, request.user)
+        task = getattr(row, "task", None)
+        if task:
+            ActivityLog.objects.create(task=task, action=f"Removed file {name} from {column.name}",
+                                       user=request.user, details={"file": name})
+        return Response({"value": value}, status=status.HTTP_200_OK)
+
+
+FILE_EXT = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".xlsx", ".xls", ".csv", ".docx", ".doc",
+            ".pptx", ".ppt", ".txt", ".zip", ".dwg", ".mp4", ".mov")
+FILE_MAX_MB = 25
+
+
+def cell_file_download(request, file_id):
+    from django.http import FileResponse, Http404, HttpResponseForbidden
+    from .models import CellFile
+    if not request.user.is_authenticated:
+        return redirect(f"/login/?next={request.path}")
+    cf = CellFile.objects.select_related("row__table").filter(pk=file_id).first()
+    if not cf:
+        raise Http404
+    task = getattr(cf.row, "task", None)
+    if not (has_table_access(request.user, cf.row.table, "VIEW")
+            or (task and task.assigned_to.filter(id=request.user.id).exists())):
+        return HttpResponseForbidden("No access")
+    try:
+        return FileResponse(cf.file.open("rb"), as_attachment=request.GET.get("download") == "1", filename=cf.name)
+    except FileNotFoundError:
+        raise Http404
+
 
 class TableAccessViewSet(viewsets.ModelViewSet):
     serializer_class = TableAccessSerializer
@@ -1192,10 +1269,19 @@ def table_spreadsheet_view(request, table_id):
         "has_follow_up": has_follow_up,
         "is_follow_type": table.job_type in FOLLOW_UP_TYPES,
         "pid_level_columns": json.dumps(sorted(PID_LEVEL_COLUMNS) if table.job_type == "LIST_PID" else []),
-        "reminder_col": reminder_column(table.job_type),
-        "name_col": name_column(table.job_type),
+        "reminder_col": _role_name(table, "visit_start", reminder_column(table.job_type)),
+        "name_col": _role_name(table, "customer", name_column(table.job_type)),
+        "is_site_visit": table.job_type == "SITE_VISIT",
         "table_inactive": not table.is_active,
     })
+
+def _role_name(table, role, default):
+    """Site visit columns can be renamed: use the current name of the column with this role."""
+    if table.job_type != "SITE_VISIT":
+        return default
+    from . import site_visit
+    return site_visit.col_name(table, role, default)
+
 
 @login_required
 def table_create_view(request):

@@ -16,8 +16,8 @@ class DepartmentMinSerializer(serializers.ModelSerializer):
 class ColumnSerializer(serializers.ModelSerializer):
     class Meta:
         model = Column
-        fields = ["id", "table", "name", "data_type", "is_mandatory", "is_system_column", "position", "options", "is_filterable"]
-        read_only_fields = ["is_system_column"]
+        fields = ["id", "table", "name", "data_type", "is_mandatory", "is_system_column", "position", "options", "is_filterable", "role"]
+        read_only_fields = ["is_system_column", "role"]
 
     def validate(self, attrs):
         table = attrs.get('table') or (self.instance.table if self.instance else None)

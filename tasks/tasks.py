@@ -345,6 +345,11 @@ def send_daily_alert_mails():
                         due_reasons.append("Flow Force Due Date")
                 except ValueError:
                     pass
+        elif task.row.table.job_type == "SITE_VISIT":
+            # visit start day, then daily from the report due date until a report is uploaded
+            from tables.site_visit import alert_reasons
+            due_reasons = alert_reasons(task, today)
+            is_due = bool(due_reasons)
         else:
             if task.due_date and task.due_date == today:
                 is_due = True
@@ -435,7 +440,7 @@ def send_daily_alert_mails():
                 last_discussion = last_follow_up.discussed_points if last_follow_up else "No previous follow-ups logged."
 
             name_display = task.task_name
-            if is_list_pid:
+            if is_list_pid or task.row.table.job_type == "SITE_VISIT":
                 name_display = f"{task.task_name} ({', '.join(due_reasons)})"
 
             task_items.append({

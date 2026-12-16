@@ -45,9 +45,12 @@ class Table(models.Model):
                 return
             from .job_types import SYSTEM_COLUMNS
             if self.job_type in SYSTEM_COLUMNS:
-                for pos, (name, dtype, mandatory, opts) in enumerate(SYSTEM_COLUMNS[self.job_type], 1):
+                for pos, spec in enumerate(SYSTEM_COLUMNS[self.job_type], 1):
+                    name, dtype, mandatory, opts = spec[:4]
+                    role = spec[4] if len(spec) > 4 else ""
+                    # role columns (Engineer Site Visit) are ordinary columns: renamable, found by their role
                     Column.objects.create(table=self, name=name, data_type=dtype, is_mandatory=mandatory,
-                                          is_system_column=True, position=pos, options=opts)
+                                          is_system_column=not role, position=pos, options=opts, role=role)
                 return
             # Create system columns dynamically based on job_type
             if self.job_type == "SALES":
@@ -134,6 +137,8 @@ class Column(models.Model):
         ("CHECKBOX", "Checkbox"),
         ("DROPDOWN", "Dropdown"),
         ("USER", "Employee/User"),
+        ("TIME", "Time"),
+        ("FILE", "File upload"),
     ]
 
     table = models.ForeignKey(
@@ -153,6 +158,8 @@ class Column(models.Model):
     position = models.PositiveIntegerField(default=0)
     options = models.TextField(blank=True, null=True, help_text="Comma-separated options for dropdown")
     is_filterable = models.BooleanField(default=False)
+    # what the column is used for, kept when the column is renamed (e.g. "visit_end" -> report due date)
+    role = models.CharField(max_length=40, blank=True, default="", db_index=True)
 
     class Meta:
         ordering = ["position", "id"]
@@ -327,3 +334,21 @@ class ColumnAccess(models.Model):
 
     def __str__(self):
         return f"{self.column.name} access for {self.user.email} -> {self.access_level}"
+
+
+def _cell_file_path(instance, filename):
+    return f"table_files/{instance.row.table_id}/{instance.row_id}/{filename}"
+
+
+class CellFile(models.Model):
+    """A file uploaded into a FILE column cell (several per cell)."""
+    row = models.ForeignKey(Row, on_delete=models.CASCADE, related_name="files")
+    column = models.ForeignKey(Column, on_delete=models.CASCADE, related_name="files")
+    file = models.FileField(upload_to=_cell_file_path, max_length=500)
+    name = models.CharField(max_length=255)
+    size = models.PositiveIntegerField(default=0)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["uploaded_at", "id"]

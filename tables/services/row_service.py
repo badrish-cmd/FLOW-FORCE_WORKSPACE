@@ -54,6 +54,13 @@ class RowService:
             task_name = cells_data.get("CUSTOMER_NAME")
             date_field_name = "FOLLOW_UP_DATE"
             name_field_name = "CUSTOMER_NAME"
+        elif table.job_type == "SITE_VISIT":
+            from tables import site_visit
+            name_field_name, date_field_name, missing = site_visit.creation_fields(table, cells_data)
+            if missing:
+                raise RowCreationValidationError("Please fill in: " + ", ".join(missing))
+            due_date_str = cells_data.get(date_field_name)
+            task_name = cells_data.get(name_field_name)
         elif is_follow_up_type:
             date_field_name = reminder_column(table.job_type)
             due_date_str = cells_data.get(date_field_name)
@@ -124,6 +131,8 @@ class RowService:
         # 2. Compute S_NO with concurrency protection (select_for_update)
         latest_s_no = 0
         s_no_col = cols.get("S_NO")
+        if table.job_type == "SITE_VISIT":
+            s_no_col = next((c for c in cols.values() if c.role == "s_no"), None)
         if s_no_col:
             latest_cell = CellValue.objects.select_for_update().filter(column=s_no_col).order_by("-id").first()
             if latest_cell and latest_cell.value is not None:
@@ -139,7 +148,23 @@ class RowService:
                 s_no = existing          # another item of a PID that is already in the list
 
         # Save CellValues
-        if is_sales:
+        if table.job_type == "SITE_VISIT":
+            from tables import site_visit
+            by_role = site_visit.columns_by_role(table)
+            cell_values = {}
+            if by_role.get("s_no"):
+                cell_values[by_role["s_no"].name] = s_no
+            if by_role.get("entry_date"):
+                cell_values[by_role["entry_date"].name] = (cells_data.get(by_role["entry_date"].name)
+                                                          or timezone.localdate().isoformat())
+            for k, v in cells_data.items():
+                c = cols.get(k)
+                if c and c.data_type == "FILE":
+                    continue                     # files are uploaded into the cell afterwards
+                if c and c.data_type == "TIME":
+                    v = site_visit.parse_time(v) or ""
+                cell_values.setdefault(k, v)
+        elif is_sales:
             cell_values = {
                 "S_NO": s_no,
                 "DATE": timezone.localdate().isoformat(),
@@ -230,7 +255,7 @@ class RowService:
             if key not in cell_values and key in cols:
                 cell_values[key] = val
 
-        if "PID" in cols and "PID" not in cell_values:
+        if "PID" in cols and "PID" not in cell_values and table.job_type != "SITE_VISIT":
             cell_values["PID"] = ""
 
         for col_name, val in cell_values.items():
@@ -277,6 +302,10 @@ class RowService:
             task.assigned_to.set(employees)
         elif user_to_assign:
             task.assigned_to.set([user_to_assign])
+
+        if table.job_type == "SITE_VISIT":
+            from tables import site_visit
+            site_visit.sync_row(row, user)
 
         # Log creation
         try:

@@ -120,6 +120,9 @@ class Task(models.Model):
                             return c
                 return None
 
+            if job_type == "SITE_VISIT":   # columns can be renamed: find the customer column by its role
+                cell = next((c for c in cells if getattr(c.column, "role", "") == "customer"), None) or find_cell(["CUSTOMER_NAME"])
+                return cell.value if (cell and cell.value) else "Unnamed Task"
             if job_type in ("SALES", "PPIC", "SITE_VISIT"):
                 cell = find_cell(["CUSTOMER_NAME"]) or find_cell(["TASK_NAME"])
                 return cell.value if (cell and cell.value) else "Unnamed Task"
@@ -139,6 +142,10 @@ class Task(models.Model):
                 cell = find_cell(["TASK_NAME"])
                 return cell.value if (cell and cell.value) else "Unnamed Task"
 
+        if job_type == "SITE_VISIT":
+            name_cell = (self.row.cells.filter(column__role="customer").first()
+                         or self.row.cells.filter(column__name="CUSTOMER_NAME").first())
+            return name_cell.value if (name_cell and name_cell.value) else "Unnamed Task"
         if job_type in ("SALES", "PPIC", "SITE_VISIT"):
             name_cell = self.row.cells.filter(column__name="CUSTOMER_NAME").first()
             if not name_cell:

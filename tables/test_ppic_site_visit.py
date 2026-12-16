@@ -17,9 +17,9 @@ from .services.table_status import set_table_active
 User = get_user_model()
 
 PPIC = ["S_NO", "DATE", "PID", "TASK_NAME", "FOLLOW_UP_DATE", "STATUS", "REMARKS", "INITIAL_MAIL", "ALERT_MAIL"]
-SITE = ["S_NO", "DATE", "PID", "CUSTOMER_NAME", "SITE_LOCATION", "SALES_PIC", "VISIT_TEAM", "VISIT_DATE",
-        "VISIT_TIME", "VISIT_PURPOSE", "WORK_DONE", "PENDING_ACTION", "NEXT_VISIT_DATE", "STATUS", "REMARKS",
-        "INITIAL_MAIL", "ALERT_MAIL"]
+SITE = ["S_NO", "ENTRY_DATE", "PID", "CUSTOMER_NAME", "SITE_LOCATION", "SALES_PIC", "VISIT_TEAM",
+        "VISIT_START_DATE", "VISIT_START_TIME", "VISIT_END_DATE", "VISIT_END_TIME", "VISIT_PURPOSE", "WORK_DONE",
+        "PENDING_ACTION", "REPORT_DUE_DATE", "REPORT_NO", "REPORT", "NEXT_VISIT_DATE", "STATUS", "REMARKS"]
 
 
 @override_settings(CELERY_TASK_ALWAYS_EAGER=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
@@ -61,8 +61,10 @@ class NewTypeColumnsTests(Base):
         self.assertEqual(by["VISIT_TEAM"].data_type, "TEXT")
         self.assertEqual(by["VISIT_PURPOSE"].options, "Survey,Installation,SAT,Commissioning,Service,Warranty,Meeting")
         self.assertEqual(by["STATUS"].options, "Planned,Visited,Report pending,Closed")
-        self.assertEqual({c.name for c in cols if c.is_mandatory},
-                         {"S_NO", "DATE", "CUSTOMER_NAME", "VISIT_DATE", "INITIAL_MAIL", "ALERT_MAIL"})
+        self.assertEqual({c.name for c in cols if c.is_mandatory}, {"CUSTOMER_NAME", "SITE_LOCATION", "VISIT_START_DATE"})
+        self.assertFalse(any(c.is_system_column for c in cols))       # every name can be changed
+        self.assertEqual(by["VISIT_START_TIME"].data_type, "TIME")
+        self.assertEqual(by["REPORT"].data_type, "FILE")
 
     def test_extra_columns_can_be_added(self):
         t = self.make("PPIC")
@@ -79,13 +81,12 @@ class NewTypeColumnsTests(Base):
             RowService.create_row(ppic, self.admin, {"TASK_NAME": "No date"})
 
         site = self.make("SITE_VISIT")
-        row = RowService.create_row(site, self.admin, {"CUSTOMER_NAME": "PT Firmenich", "VISIT_DATE": "2026-12-15",
-                                                       "VISIT_TEAM": "Heri, Dikka, Lia"})
+        row = RowService.create_row(site, self.admin, {"CUSTOMER_NAME": "PT Firmenich", "VISIT_START_DATE": "2026-12-15",
+                                                       "SITE_LOCATION": "Cikarang", "VISIT_TEAM": "Heri, Dikka, Lia"})
         self.assertEqual(row.task.due_date, datetime.date(2026, 12, 15))
-        visit = site.columns.get(name="VISIT_DATE")
-        CellMutationService.update_cell(row, visit, "2026-12-18", self.admin)
+        CellMutationService.update_cell(row, site.columns.get(name="VISIT_END_DATE"), "2026-12-17", self.admin)
         row.task.refresh_from_db()
-        self.assertEqual(row.task.due_date, datetime.date(2026, 12, 18))
+        self.assertEqual(row.task.due_date, datetime.date(2026, 12, 18))     # report due = end + 1
         CellMutationService.update_cell(row, site.columns.get(name="STATUS"), "Closed", self.admin)
         row.task.refresh_from_db()
         self.assertEqual(row.task.status, "COMPLETED")
