@@ -849,3 +849,13 @@ class FfeWorkOrderTests(WOBase):
         self.assertIn("PT. Flow Force Engineering", text)
         # FFI stays as before
         self.assertEqual(self.create().company, "FFI")
+
+    def test_ffe_table_found_after_rename(self):
+        from tables.models import Table
+        from . import pid as pid_svc
+        self._ffe_pid()
+        Table.objects.filter(name="LIST PID - PT FLOW FORCE ENGINEERING INDONESIA").update(name="LIST PID - PT FLOW FORCE ENGINEERING")
+        Table.objects.create(name="LIST PID - FLOW FORCE ENGINEERING PTE LTD SINGAPORE", job_type="LIST_PID", created_by=self.admin)
+        self.assertEqual(pid_svc.pid_table("FFE").name, "LIST PID - PT FLOW FORCE ENGINEERING")
+        self.assertEqual(pid_svc.pid_table("FFI").name, "LIST PID - PT FLOW FORCE INDONESIA")
+        self.assertIsNotNone(pid_svc.load_pid("076", "FFE"))

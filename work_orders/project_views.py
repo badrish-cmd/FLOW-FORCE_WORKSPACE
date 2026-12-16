@@ -111,7 +111,8 @@ def create(request):
             if (head.get("kind") or "").upper().startswith("SUPPL") and "type" not in request.GET:
                 head["wo_type"] = D.TYPE_SUPPLY
             return _form(request, None, head)
-        messages.error(request, f"PID {pid} not found in {pid_svc.TABLE_LABEL[company]}.")
+        t = pid_svc.pid_table(company)
+        messages.error(request, f"PID {pid} not found in {t.name if t else pid_svc.TABLE_LABEL[company]}.")
     return _form(request, None, {"step": 1, "wo_type": wo_type, "company": company})
 
 

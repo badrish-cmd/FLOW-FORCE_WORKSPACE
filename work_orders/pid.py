@@ -30,11 +30,18 @@ def pid_table(company="FFI"):
     qs = Table.objects.filter(is_active=True, job_type="LIST_PID")
     if table_id:
         return qs.filter(pk=table_id).first()
+    # Find it by name, but tolerate renames: the Singapore list is never used; "ENGINEERING" = FFE, else FFI.
+    best = None
     for t in qs.order_by("id"):
         name = t.name.upper()
-        if "INDONESIA" in name and ("ENGINEERING" in name) == (company == "FFE"):
-            return t
-    return None
+        if "SINGAPORE" in name or "PTE" in name:
+            continue
+        if ("ENGINEERING" in name) != (company == "FFE"):
+            continue
+        score = ("INDONESIA" in name) + ("PT" in name.replace("PTE", ""))
+        if best is None or score > best[0]:
+            best = (score, t)
+    return best[1] if best else None
 
 
 def _columns(table):
