@@ -146,7 +146,9 @@ def clean_value(column, value):
 
 
 def file_cell_value(row, column):
-    return [{"id": f.id, "name": f.name, "url": f"/tables/files/{f.id}/"} for f in row.files.filter(column=column)]
+    return [{"id": f.id, "name": f.name, "url": f"/tables/files/{f.id}/",
+             "nas": f.sync_status == "SYNCED", "waiting": f.sync_status in ("PENDING", "FAILED")}
+            for f in row.files.filter(column=column)]
 
 
 def refresh_file_cell(row, column, user=None):

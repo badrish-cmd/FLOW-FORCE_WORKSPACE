@@ -1175,10 +1175,17 @@ class RowViewSet(viewsets.ModelViewSet):
                 return Response({"error": f"{f.name}: file type not allowed"}, status=status.HTTP_400_BAD_REQUEST)
             if f.size > FILE_MAX_MB * 1024 * 1024:
                 return Response({"error": f"{f.name} is larger than {FILE_MAX_MB} MB"}, status=status.HTTP_400_BAD_REQUEST)
-        for f in files:
-            CellFile.objects.create(row=row, column=column, file=f, name=f.name[:255], size=f.size,
-                                    uploaded_by=request.user)
+        from . import nas
+        to_nas = nas.uses_nas(row)
+        created = [CellFile.objects.create(row=row, column=column, file=f, name=f.name[:255], size=f.size,
+                                           uploaded_by=request.user,
+                                           sync_status=CellFile.SYNC_PENDING if to_nas else CellFile.SYNC_LOCAL)
+                   for f in files]
         value = site_visit.refresh_file_cell(row, column, request.user)
+        if to_nas:                      # send to the Synology NAS in the background, then drop the server copy
+            from .tasks import push_cell_file_to_nas
+            for cf in created:
+                transaction.on_commit(lambda i=cf.id: push_cell_file_to_nas.delay(i))
         if task:
             ActivityLog.objects.create(task=task, action=f"Uploaded {len(files)} file(s) to {column.name}",
                                        user=request.user, details={"files": [f.name for f in files]})
@@ -1195,7 +1202,8 @@ class RowViewSet(viewsets.ModelViewSet):
         if is_read_only(request.user, row.table) or not has_table_access(request.user, row.table, "EDIT"):
             return Response({"error": "No edit access to this table"}, status=status.HTTP_403_FORBIDDEN)
         column, name = cf.column, cf.name
-        cf.file.delete(save=False)
+        if cf.file:
+            cf.file.delete(save=False)      # server copy only; a file already on the NAS is never deleted from here
         cf.delete()
         value = site_visit.refresh_file_cell(row, column, request.user)
         task = getattr(row, "task", None)
@@ -1222,10 +1230,25 @@ def cell_file_download(request, file_id):
     if not (has_table_access(request.user, cf.row.table, "VIEW")
             or (task and task.assigned_to.filter(id=request.user.id).exists())):
         return HttpResponseForbidden("No access")
-    try:
-        return FileResponse(cf.file.open("rb"), as_attachment=request.GET.get("download") == "1", filename=cf.name)
-    except FileNotFoundError:
-        raise Http404
+    import mimetypes
+    from django.http import StreamingHttpResponse
+    if cf.file:
+        try:
+            return FileResponse(cf.file.open("rb"), as_attachment=request.GET.get("download") == "1", filename=cf.name)
+        except FileNotFoundError:
+            pass
+    if cf.nas_path:
+        from . import nas
+        try:
+            resp = StreamingHttpResponse(nas.open_stream(cf),
+                                         content_type=mimetypes.guess_type(cf.name)[0] or "application/octet-stream")
+        except Exception as e:
+            from django.http import HttpResponse
+            return HttpResponse(f"Could not open the file from the Synology NAS: {e}", status=502)
+        disp = "attachment" if request.GET.get("download") == "1" else "inline"
+        resp["Content-Disposition"] = f'{disp}; filename="{cf.name}"'
+        return resp
+    raise Http404
 
 
 class TableAccessViewSet(viewsets.ModelViewSet):

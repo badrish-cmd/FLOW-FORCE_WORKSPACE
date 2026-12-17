@@ -349,6 +349,11 @@ class CellFile(models.Model):
     size = models.PositiveIntegerField(default=0)
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
     uploaded_at = models.DateTimeField(auto_now_add=True)
+    # Site visit reports live on the Synology NAS: the server copy is kept only until the upload succeeds
+    SYNC_LOCAL, SYNC_PENDING, SYNC_SYNCED, SYNC_FAILED = "LOCAL", "PENDING", "SYNCED", "FAILED"
+    sync_status = models.CharField(max_length=10, default=SYNC_LOCAL, db_index=True)
+    nas_path = models.CharField(max_length=1000, blank=True, default="")
+    sync_error = models.TextField(blank=True, default="")
 
     class Meta:
         ordering = ["uploaded_at", "id"]

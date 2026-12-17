@@ -422,6 +422,10 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'tickets.tasks.retry_pending_synology_uploads',
         'schedule': crontab(minute='*/10'),  # Every 10 minutes
     },
+    'retry-pending-site-visit-files': {
+        'task': 'tables.tasks.retry_pending_cell_files',
+        'schedule': crontab(minute='*/10'),  # Every 10 minutes
+    },
     'scan-synology-ticket-folders': {
         'task': 'tickets.tasks.scan_synology_ticket_folders',
         'schedule': crontab(minute=f'*/{TICKETS_NAS_SCAN_MINUTES}'),  # Every N minutes

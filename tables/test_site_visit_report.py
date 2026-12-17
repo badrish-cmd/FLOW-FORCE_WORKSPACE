@@ -116,3 +116,49 @@ class SiteVisitReportTests(TestCase):
                                      "VISIT_TEAM", "VISIT_START_DATE"])
         self.assertNotIn("INITIAL_MAIL", names)
         self.assertFalse(old.columns.filter(is_system_column=True).exists())
+
+
+@override_settings(CELERY_TASK_ALWAYS_EAGER=True, SYNOLOGY_URL="https://nas.local", SYNOLOGY_USER="u",
+                   SYNOLOGY_PASSWORD="p", SYNOLOGY_ROOT="/FF-Jobs")
+class SiteVisitNasTests(SiteVisitReportTests):
+    def test_report_goes_to_synology_and_server_copy_is_removed(self):
+        from . import nas
+        r = self.row(PID="1937", VISIT_END_DATE="2026-12-21")
+        self.assertEqual(nas.visit_folder(r), "/FF-Jobs/PT Firmenich/Site Visits/2026-12-20 PID 1937")
+        client = mock.Mock()
+        client.upload_file.side_effect = lambda local, folder, name: f"{folder}/{name}"
+        client.download_file_stream.return_value = mock.Mock(iter_content=lambda chunk_size: iter([b"PDF"]))
+        self.client.force_login(self.eng)
+        with mock.patch("tickets.services.synology.get_synology_client", return_value=client), \
+             self.captureOnCommitCallbacks(execute=True):
+            res = self.client.post(f"/tables/api/rows/{r.id}/files/", {
+                "column": site_visit.col(self.t, "report").id, "files": [SimpleUploadedFile("Visit report.pdf", b"PDF")]})
+        self.assertEqual(res.status_code, 200)
+        cf = CellFile.objects.get(row=r)
+        self.assertEqual(cf.sync_status, "SYNCED")
+        self.assertTrue(cf.nas_path.startswith("/FF-Jobs/PT Firmenich/Site Visits/2026-12-20 PID 1937/Visit report_"))
+        self.assertFalse(cf.file)                                    # no copy left on our server
+        self.assertTrue(self.val(r, "report")[0]["nas"])
+        with mock.patch("tickets.services.synology.get_synology_client", return_value=client):
+            got = self.client.get(reverse("tables:cell_file", args=[cf.id]))
+        self.assertEqual(b"".join(got.streaming_content), b"PDF")
+
+    def test_nas_offline_keeps_server_copy_and_retries(self):
+        from .tasks import retry_pending_cell_files
+        r = self.row()
+        client = mock.Mock()
+        client.upload_file.side_effect = Exception("NAS offline")
+        self.client.force_login(self.eng)
+        with mock.patch("tickets.services.synology.get_synology_client", return_value=client), \
+             self.captureOnCommitCallbacks(execute=True):
+            self.client.post(f"/tables/api/rows/{r.id}/files/", {
+                "column": site_visit.col(self.t, "report").id, "files": [SimpleUploadedFile("r.pdf", b"PDF")]})
+        cf = CellFile.objects.get(row=r)
+        self.assertEqual(cf.sync_status, "PENDING")
+        self.assertTrue(cf.file)
+        client.upload_file.side_effect = lambda local, folder, name: f"{folder}/{name}"
+        with mock.patch("tickets.services.synology.get_synology_client", return_value=client):
+            retry_pending_cell_files()
+        cf.refresh_from_db()
+        self.assertEqual(cf.sync_status, "SYNCED")
+        self.assertFalse(cf.file)
