@@ -754,7 +754,7 @@
                                     </template>
                                     {% if not table_inactive or has_admin_access %}
                                     <label class="cursor-pointer text-[11px] font-semibold text-blue-600 hover:underline" :class="uploadingCell === row.id + '-{{ col.id }}' ? 'opacity-50 pointer-events-none' : ''">
-                                        <i class="fas fa-upload mr-1"></i><span x-text="uploadingCell === row.id + '-{{ col.id }}' ? 'Uploading...' : 'Upload'"></span>
+                                        <i class="fas fa-upload mr-1"></i><span x-text="uploadingCell === row.id + '-{{ col.id }}' ? (uploadPct < 100 ? 'Uploading ' + uploadPct + '%' : 'Saving...') : 'Upload'"></span>
                                         <input type="file" multiple class="hidden" @change="uploadCellFiles(row, {{ col.id }}, $event)">
                                     </label>
                                     {% endif %}
@@ -3114,24 +3114,42 @@ comments: [],
                 else if (row.cells) row.cells.push({column_name: colName, value: value});
             },
 
+            uploadPct: 0,
+
             async uploadCellFiles(row, colId, event) {
                 const files = Array.from(event.target.files || []);
                 event.target.value = '';
                 if (!files.length) return;
+                // check type and size before sending, so nobody waits for a file that will be refused
+                const allowed = {{ file_ext_json|default:"[]"|safe }}, maxMb = {{ file_max_mb|default:200 }};
+                for (const f of files) {
+                    const ext = (f.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+                    if (allowed.length && !allowed.includes(ext)) { alert(`${f.name}: file type ${ext || '(none)'} is not allowed.\nAllowed: ${allowed.join(' ')}`); return; }
+                    if (f.size > maxMb * 1024 * 1024) { alert(`${f.name} is ${(f.size / 1048576).toFixed(0)} MB. The limit is ${maxMb} MB per file.`); return; }
+                }
                 const fd = new FormData();
                 fd.append('column', colId);
                 files.forEach(f => fd.append('files', f));
                 this.uploadingCell = row.id + '-' + colId;
+                this.uploadPct = 0;
                 try {
-                    const res = await fetch(`/tables/api/rows/${row.id}/files/`, {
-                        method: 'POST', headers: {'X-CSRFToken': '{{ csrf_token }}'}, body: fd});
-                    const data = await res.json().catch(() => ({}));
-                    if (!res.ok) { alert(data.error || 'Upload failed'); return; }
+                    const res = await new Promise((resolve, reject) => {
+                        const xhr = new XMLHttpRequest();
+                        xhr.open('POST', `/tables/api/rows/${row.id}/files/`);
+                        xhr.setRequestHeader('X-CSRFToken', '{{ csrf_token }}');
+                        xhr.upload.onprogress = (e) => { if (e.lengthComputable) this.uploadPct = Math.round(e.loaded * 100 / e.total); };
+                        xhr.onload = () => { let d = {}; try { d = JSON.parse(xhr.responseText); } catch (_) {} resolve({ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data: d}); };
+                        xhr.onerror = () => reject(new Error('network error - check the connection and try again'));
+                        xhr.ontimeout = () => reject(new Error('the upload took too long'));
+                        xhr.send(fd);
+                    });
+                    if (!res.ok) { alert(res.data.error || (res.status === 413 ? 'File too large for the server' : 'Upload failed (' + res.status + ')')); return; }
                     await this.fetchRows(true);
                 } catch (err) {
-                    alert('Upload failed: ' + err);
+                    alert('Upload failed: ' + err.message);
                 } finally {
                     this.uploadingCell = null;
+                    this.uploadPct = 0;
                 }
             },
 

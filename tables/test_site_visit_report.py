@@ -87,6 +87,10 @@ class SiteVisitReportTests(TestCase):
         self.assertEqual(site_visit.alert_reasons(r.task, datetime.date(2026, 12, 24)), [])   # report in: mails stop
         f = CellFile.objects.filter(row=r).first()
         self.assertEqual(self.client.get(reverse("tables:cell_file", args=[f.id])).status_code, 200)
+        rar = self.client.post(f"/tables/api/rows/{r.id}/files/", {"column": rc.id,
+                               "files": [SimpleUploadedFile("PID 1846 - 14.12.2026 - PT. MANE.rar", b"Rar!")]})
+        self.assertEqual(rar.status_code, 200, rar.content)
+        CellFile.objects.filter(row=r, name__endswith=".rar").delete()
         bad = self.client.post(f"/tables/api/rows/{r.id}/files/", {"column": rc.id,
                                                                    "files": [SimpleUploadedFile("x.exe", b"MZ")]})
         self.assertEqual(bad.status_code, 400)
@@ -132,6 +136,8 @@ class SiteVisitNasTests(SiteVisitReportTests):
         self.assertEqual(nas.visit_folder(r), "/FF-Jobs/PT Firmenich/2026-12-20 ENQ-2026-12-2850 PID 1937")
         r2 = self.row(VISIT_START_DATE="2026-12-22")                       # no PID: no problem
         self.assertEqual(nas.visit_folder(r2), "/FF-Jobs/PT Firmenich/2026-12-22 ENQ-2026-12-2850")
+        r3 = self.row(PID="PID 1846")                                       # typed with the word PID
+        self.assertEqual(nas.visit_folder(r3), "/FF-Jobs/PT Firmenich/2026-12-20 ENQ-2026-12-2850 PID 1846")
         client = mock.Mock()
         client.upload_file.side_effect = lambda local, folder, name: f"{folder}/{name}"
         client.download_file_stream.return_value = mock.Mock(iter_content=lambda chunk_size: iter([b"PDF"]))

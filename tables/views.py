@@ -1213,9 +1213,11 @@ class RowViewSet(viewsets.ModelViewSet):
         return Response({"value": value}, status=status.HTTP_200_OK)
 
 
-FILE_EXT = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".xlsx", ".xls", ".csv", ".docx", ".doc",
-            ".pptx", ".ppt", ".txt", ".zip", ".dwg", ".mp4", ".mov")
-FILE_MAX_MB = 25
+FILE_EXT = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".bmp", ".tif", ".tiff",
+            ".xlsx", ".xls", ".xlsm", ".csv", ".docx", ".doc", ".pptx", ".ppt", ".txt", ".rtf",
+            ".zip", ".rar", ".7z", ".tar", ".gz", ".dwg", ".dxf", ".step", ".stp",
+            ".mp4", ".mov", ".avi", ".mkv", ".3gp")
+FILE_MAX_MB = 200
 
 
 def cell_file_download(request, file_id):
@@ -1295,6 +1297,8 @@ def table_spreadsheet_view(request, table_id):
         "reminder_col": _role_name(table, "visit_start", reminder_column(table.job_type)),
         "name_col": _role_name(table, "customer", name_column(table.job_type)),
         "is_site_visit": table.job_type == "SITE_VISIT",
+        "file_ext_json": json.dumps(FILE_EXT),
+        "file_max_mb": FILE_MAX_MB,
         "table_inactive": not table.is_active,
     })
 

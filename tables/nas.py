@@ -4,6 +4,7 @@ Folder: <SYNOLOGY_ROOT>/<Customer>/<visit start date> ENQ-<enquiry no.> PID <pid
 The copy on our server is deleted once the file is on the NAS; files on the NAS are never deleted from here.
 """
 import logging
+import re
 import os
 import posixpath
 
@@ -25,7 +26,7 @@ def visit_folder(row):
             vals[cell.column.role] = cell.value
     customer = sanitize_path_segment(str(vals.get("customer") or "General").strip(), keep_spaces=True)
     day = site_visit.parse_date(vals.get("visit_start")) or timezone.localdate()
-    pid = str(vals.get("pid") or "").strip()
+    pid = re.sub(r"^\s*PID[\s.:#-]*", "", str(vals.get("pid") or ""), flags=re.I).strip()   # "PID 1846" -> "1846"
     enq = str(vals.get("enquiry") or "").strip().replace("/", "-").replace("\\", "-")
     if enq and not enq.upper().startswith("ENQ"):
         enq = "ENQ-" + enq
