@@ -1394,7 +1394,7 @@ class LogsTableTestCase(TestCase):
     def test_logs_table_system_columns_creation(self):
         table = Table.objects.create(name="Tool Inventory Logs", job_type="LOGS", created_by=self.admin)
         col_names = list(table.columns.values_list("name", flat=True))
-        expected_cols = ["S_NO", "ISSUE_DATE", "RETURN_DATE", "TOOL_NAME", "STATUS", "ISSUED_BY", "RECEIVED_BY", "INITIAL_MAIL", "ALERT_MAIL"]
+        expected_cols = ["S_NO", "ISSUE_DATE", "RETURN_DATE", "TOOL_NAME", "STATUS", "ISSUED_TO", "RECEIVED_BY", "INITIAL_MAIL", "ALERT_MAIL"]
         for col in expected_cols:
             self.assertIn(col, col_names)
         
@@ -1417,7 +1417,7 @@ class LogsTableTestCase(TestCase):
                 "TOOL_NAME": "Pneumatic Drill",
                 "ISSUE_DATE": "2026-08-10",
                 "RETURN_DATE": "2026-08-14",
-                "ISSUED_BY": "Admin Logs User",
+                "ISSUED_TO": "Admin Logs User",
                 "RECEIVED_BY": "John Doe",
                 "STATUS": "Not Returned"
             }
@@ -1454,7 +1454,7 @@ class LogsTableTestCase(TestCase):
         CellValue.objects.create(row=row, column=cols["TOOL_NAME"], value="Laser Level", updated_by=self.admin)
         CellValue.objects.create(row=row, column=cols["ISSUE_DATE"], value="2026-08-01", updated_by=self.admin)
         CellValue.objects.create(row=row, column=cols["RETURN_DATE"], value="2026-08-10", updated_by=self.admin)
-        CellValue.objects.create(row=row, column=cols["ISSUED_BY"], value="Admin Logs User", updated_by=self.admin)
+        CellValue.objects.create(row=row, column=cols["ISSUED_TO"], value="Admin Logs User", updated_by=self.admin)
         CellValue.objects.create(row=row, column=cols["RECEIVED_BY"], value="Bob Smith", updated_by=self.admin)
         CellValue.objects.create(row=row, column=cols["STATUS"], value="Not Returned", updated_by=self.admin)
 

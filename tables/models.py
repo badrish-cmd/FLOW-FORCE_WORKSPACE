@@ -91,7 +91,7 @@ class Table(models.Model):
                     ("DAYS_OVERDUE", "NUMBER", 4),
                     ("TOOL_NAME", "TEXT", 5),
                     ("STATUS", "DROPDOWN", 6),
-                    ("ISSUED_BY", "TEXT", 7),
+                    ("ISSUED_TO", "TEXT", 7),
                     ("RECEIVED_BY", "TEXT", 8),
                     ("INITIAL_MAIL", "TEXT", 9),
                     ("ALERT_MAIL", "TEXT", 10),

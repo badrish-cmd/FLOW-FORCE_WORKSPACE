@@ -209,7 +209,7 @@ class Task(models.Model):
 
     @property
     def issued_by_data(self):
-        cell = self.row.cells.filter(column__name__in=["ISSUED_BY", "ISSUED BY"]).first()
+        cell = self.row.cells.filter(column__name__in=["ISSUED_TO", "ISSUED TO", "ISSUED_BY", "ISSUED BY"]).first()
         return cell.value if (cell and cell.value) else None
 
     @property

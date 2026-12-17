@@ -534,7 +534,7 @@ def send_daily_alert_mails():
                 if return_date_obj and return_date_obj <= today:
                     tool_name = cells_by_name.get("TOOL_NAME") or cells_by_name.get("TASK_NAME") or "Unnamed Tool"
                     issued_date = cells_by_name.get("ISSUE_DATE") or cells_by_name.get("DATE") or "N/A"
-                    issued_by = cells_by_name.get("ISSUED_BY") or "N/A"
+                    issued_by = cells_by_name.get("ISSUED_TO") or cells_by_name.get("ISSUED_BY") or "N/A"
                     received_by = cells_by_name.get("RECEIVED_BY") or "N/A"
 
                     site_url = getattr(settings, 'SITE_URL', 'https://flowforceworkspace.cloud')

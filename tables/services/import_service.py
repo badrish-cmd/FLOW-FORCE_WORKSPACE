@@ -177,8 +177,8 @@ class TableImportService:
                 return "ISSUE_DATE"
             if h in ["DAYS_OVERDUE", "DAYSOVERDUE", "DAYS_DUE", "OVERDUE_DAYS", "DAYS"]:
                 return "DAYS_OVERDUE"
-            if h in ["ISSUED_BY", "ISSUEDBY", "GIVEN_BY", "ISSUER"]:
-                return "ISSUED_BY"
+            if h in ["ISSUED_TO", "ISSUEDTO", "ISSUED_BY", "ISSUEDBY", "GIVEN_TO", "GIVEN_BY", "ISSUER"]:
+                return "ISSUED_TO"
             if h in ["RECEIVED_BY", "RECEIVEDBY", "TAKEN_BY", "RECEIVER", "BORROWER"]:
                 return "RECEIVED_BY"
         else:
@@ -488,7 +488,7 @@ class TableImportService:
             elif is_logs:
                 system_field_names = [
                     "S_NO", "ISSUE_DATE", "RETURN_DATE", "DAYS_OVERDUE",
-                    "TOOL_NAME", "STATUS", "ISSUED_BY", "RECEIVED_BY",
+                    "TOOL_NAME", "STATUS", "ISSUED_TO", "RECEIVED_BY",
                     "INITIAL_MAIL", "ALERT_MAIL"
                 ]
                 issue_date_val = cls.safe_parse_date(normalized_row.get("ISSUE_DATE") or normalized_row.get("DATE")) or timezone.localdate()
@@ -506,7 +506,7 @@ class TableImportService:
                     "DAYS_OVERDUE": days_overdue,
                     "TOOL_NAME": task_name,
                     "STATUS": status_val,
-                    "ISSUED_BY": normalized_row.get("ISSUED_BY", user.full_name or user.email),
+                    "ISSUED_TO": normalized_row.get("ISSUED_TO", ""),
                     "RECEIVED_BY": normalized_row.get("RECEIVED_BY", ""),
                     "INITIAL_MAIL": initial_mail_val,
                     "ALERT_MAIL": alert_mail_val

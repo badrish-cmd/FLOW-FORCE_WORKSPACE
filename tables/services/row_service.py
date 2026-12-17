@@ -219,7 +219,7 @@ class RowService:
                 "DAYS_OVERDUE": days_overdue,
                 "TOOL_NAME": task_name,
                 "STATUS": status_val,
-                "ISSUED_BY": cells_data.get("ISSUED_BY", getattr(user, "full_name", "") or getattr(user, "email", "")),
+                "ISSUED_TO": cells_data.get("ISSUED_TO", cells_data.get("ISSUED_BY", "")),
                 "RECEIVED_BY": cells_data.get("RECEIVED_BY", ""),
                 "INITIAL_MAIL": "NO",
                 "ALERT_MAIL": "NO"
