@@ -29,7 +29,8 @@ class SiteVisitReportTests(TestCase):
         TableAccess.objects.create(table=self.t, user=self.eng, access_level="EDIT")
 
     def row(self, **extra):
-        data = {"CUSTOMER_NAME": "PT Firmenich", "SITE_LOCATION": "Jl. Raya Cikarang", "VISIT_START_DATE": "2026-12-20"}
+        data = {"ENQUIRY_NO": "ENQ/2026/12/2850", "CUSTOMER_NAME": "PT Firmenich", "SITE_LOCATION": "Jl. Raya Cikarang",
+                "VISIT_START_DATE": "2026-12-20"}
         data.update(extra)
         return RowService.create_row(self.t, self.admin, data, assigned_to_ids=[self.eng.id])
 
@@ -42,6 +43,7 @@ class SiteVisitReportTests(TestCase):
         with self.assertRaises(RowCreationValidationError) as e:
             RowService.create_row(self.t, self.admin, {"CUSTOMER_NAME": "X", "VISIT_START_DATE": "2026-12-20"})
         self.assertIn("SITE_LOCATION", str(e.exception))
+        self.assertIn("ENQUIRY_NO", str(e.exception))
         r = self.row()                          # no end date, times, report: fine
         self.assertEqual(self.val(r, "s_no"), 1)
         self.assertTrue(self.val(r, "entry_date"))
@@ -64,7 +66,7 @@ class SiteVisitReportTests(TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         cust = site_visit.col(self.t, "customer")
         self.client.patch(f"/tables/api/columns/{cust.id}/", {"name": "CLIENT"}, content_type="application/json")
-        r = RowService.create_row(self.t, self.admin, {"CLIENT": "PT Kalbe", "SITE_LOCATION": "Bekasi",
+        r = RowService.create_row(self.t, self.admin, {"CLIENT": "PT Kalbe", "SITE_LOCATION": "Bekasi", "ENQUIRY_NO": "ENQ/2026/12/1",
                                                        "VISIT_START_DATE": "2026-12-20", "SELESAI": "2026-12-21"})
         self.assertEqual(self.val(r, "report_due"), "2026-12-22")
         self.assertEqual(r.task.task_name, "PT Kalbe")
@@ -115,6 +117,9 @@ class SiteVisitReportTests(TestCase):
         self.assertEqual(names[:8], ["S_NO", "ENTRY_DATE", "PID", "CUSTOMER_NAME", "SITE_LOCATION", "SALES_PIC",
                                      "VISIT_TEAM", "VISIT_START_DATE"])
         self.assertNotIn("INITIAL_MAIL", names)
+        importlib.import_module("tables.migrations.0024_site_visit_enquiry_no").forward(apps, None)
+        names = list(old.columns.order_by("position").values_list("name", flat=True))
+        self.assertEqual(names[:4], ["S_NO", "ENTRY_DATE", "ENQUIRY_NO", "PID"])
         self.assertFalse(old.columns.filter(is_system_column=True).exists())
 
 
@@ -124,7 +129,9 @@ class SiteVisitNasTests(SiteVisitReportTests):
     def test_report_goes_to_synology_and_server_copy_is_removed(self):
         from . import nas
         r = self.row(PID="1937", VISIT_END_DATE="2026-12-21")
-        self.assertEqual(nas.visit_folder(r), "/FF-Jobs/PT Firmenich/Site Visits/2026-12-20 PID 1937")
+        self.assertEqual(nas.visit_folder(r), "/FF-Jobs/PT Firmenich/2026-12-20 ENQ-2026-12-2850 PID 1937")
+        r2 = self.row(VISIT_START_DATE="2026-12-22")                       # no PID: no problem
+        self.assertEqual(nas.visit_folder(r2), "/FF-Jobs/PT Firmenich/2026-12-22 ENQ-2026-12-2850")
         client = mock.Mock()
         client.upload_file.side_effect = lambda local, folder, name: f"{folder}/{name}"
         client.download_file_stream.return_value = mock.Mock(iter_content=lambda chunk_size: iter([b"PDF"]))
@@ -136,7 +143,7 @@ class SiteVisitNasTests(SiteVisitReportTests):
         self.assertEqual(res.status_code, 200)
         cf = CellFile.objects.get(row=r)
         self.assertEqual(cf.sync_status, "SYNCED")
-        self.assertTrue(cf.nas_path.startswith("/FF-Jobs/PT Firmenich/Site Visits/2026-12-20 PID 1937/Visit report_"))
+        self.assertTrue(cf.nas_path.startswith("/FF-Jobs/PT Firmenich/2026-12-20 ENQ-2026-12-2850 PID 1937/Visit report_"))
         self.assertFalse(cf.file)                                    # no copy left on our server
         self.assertTrue(self.val(r, "report")[0]["nas"])
         with mock.patch("tickets.services.synology.get_synology_client", return_value=client):

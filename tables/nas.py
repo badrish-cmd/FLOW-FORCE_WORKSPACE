@@ -1,6 +1,6 @@
 """Push site visit report files to the Synology NAS (same connection as Tickets).
 
-Folder: <SYNOLOGY_ROOT>/<Customer>/Site Visits/<visit start date> PID <pid>
+Folder: <SYNOLOGY_ROOT>/<Customer>/<visit start date> ENQ-<enquiry no.> PID <pid>   (PID left out when empty)
 The copy on our server is deleted once the file is on the NAS; files on the NAS are never deleted from here.
 """
 import logging
@@ -26,9 +26,13 @@ def visit_folder(row):
     customer = sanitize_path_segment(str(vals.get("customer") or "General").strip(), keep_spaces=True)
     day = site_visit.parse_date(vals.get("visit_start")) or timezone.localdate()
     pid = str(vals.get("pid") or "").strip()
-    name = sanitize_path_segment(f"{day:%Y-%m-%d}" + (f" PID {pid}" if pid else ""), keep_spaces=True)
+    enq = str(vals.get("enquiry") or "").strip().replace("/", "-").replace("\\", "-")
+    if enq and not enq.upper().startswith("ENQ"):
+        enq = "ENQ-" + enq
+    name = f"{day:%Y-%m-%d}" + (f" {enq}" if enq else "") + (f" PID {pid}" if pid else "")
+    name = sanitize_path_segment(name, max_length=120, keep_spaces=True)
     root = _root_path()
-    folder = posixpath.normpath(posixpath.join(root, customer, "Site Visits", name))
+    folder = posixpath.normpath(posixpath.join(root, customer, name))
     if not folder.startswith(root + "/"):
         raise ValueError("NAS folder escapes SYNOLOGY_ROOT")
     return folder

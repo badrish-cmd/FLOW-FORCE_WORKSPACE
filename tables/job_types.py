@@ -51,6 +51,7 @@ SYSTEM_COLUMNS = {
     "SITE_VISIT": [
         ("S_NO", "NUMBER", False, None, "s_no"),
         ("ENTRY_DATE", "DATE", False, None, "entry_date"),
+        ("ENQUIRY_NO", "TEXT", True, None, "enquiry"),
         ("PID", "TEXT", False, None, "pid"),
         ("CUSTOMER_NAME", "TEXT", True, None, "customer"),
         ("SITE_LOCATION", "TEXT", True, None, "site"),

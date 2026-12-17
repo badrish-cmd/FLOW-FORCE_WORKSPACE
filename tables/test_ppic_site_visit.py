@@ -17,7 +17,7 @@ from .services.table_status import set_table_active
 User = get_user_model()
 
 PPIC = ["S_NO", "DATE", "PID", "TASK_NAME", "FOLLOW_UP_DATE", "STATUS", "REMARKS", "INITIAL_MAIL", "ALERT_MAIL"]
-SITE = ["S_NO", "ENTRY_DATE", "PID", "CUSTOMER_NAME", "SITE_LOCATION", "SALES_PIC", "VISIT_TEAM",
+SITE = ["S_NO", "ENTRY_DATE", "ENQUIRY_NO", "PID", "CUSTOMER_NAME", "SITE_LOCATION", "SALES_PIC", "VISIT_TEAM",
         "VISIT_START_DATE", "VISIT_START_TIME", "VISIT_END_DATE", "VISIT_END_TIME", "VISIT_PURPOSE", "WORK_DONE",
         "PENDING_ACTION", "REPORT_DUE_DATE", "REPORT_NO", "REPORT", "NEXT_VISIT_DATE", "STATUS", "REMARKS"]
 
@@ -61,7 +61,7 @@ class NewTypeColumnsTests(Base):
         self.assertEqual(by["VISIT_TEAM"].data_type, "TEXT")
         self.assertEqual(by["VISIT_PURPOSE"].options, "Survey,Installation,SAT,Commissioning,Service,Warranty,Meeting")
         self.assertEqual(by["STATUS"].options, "Planned,Visited,Report pending,Closed")
-        self.assertEqual({c.name for c in cols if c.is_mandatory}, {"CUSTOMER_NAME", "SITE_LOCATION", "VISIT_START_DATE"})
+        self.assertEqual({c.name for c in cols if c.is_mandatory}, {"ENQUIRY_NO", "CUSTOMER_NAME", "SITE_LOCATION", "VISIT_START_DATE"})
         self.assertFalse(any(c.is_system_column for c in cols))       # every name can be changed
         self.assertEqual(by["VISIT_START_TIME"].data_type, "TIME")
         self.assertEqual(by["REPORT"].data_type, "FILE")
@@ -82,7 +82,7 @@ class NewTypeColumnsTests(Base):
 
         site = self.make("SITE_VISIT")
         row = RowService.create_row(site, self.admin, {"CUSTOMER_NAME": "PT Firmenich", "VISIT_START_DATE": "2026-12-15",
-                                                       "SITE_LOCATION": "Cikarang", "VISIT_TEAM": "Heri, Dikka, Lia"})
+                                                       "SITE_LOCATION": "Cikarang", "ENQUIRY_NO": "ENQ/2026/12/9", "VISIT_TEAM": "Heri, Dikka, Lia"})
         self.assertEqual(row.task.due_date, datetime.date(2026, 12, 15))
         CellMutationService.update_cell(row, site.columns.get(name="VISIT_END_DATE"), "2026-12-17", self.admin)
         row.task.refresh_from_db()

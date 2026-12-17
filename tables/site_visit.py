@@ -10,7 +10,7 @@ import datetime
 from django.utils import timezone
 
 JOB_TYPE = "SITE_VISIT"
-MANDATORY_ROLES = ("customer", "site", "visit_start")
+MANDATORY_ROLES = ("enquiry", "customer", "site", "visit_start")
 CLOSED = ("CLOSED", "COMPLETED")
 
 
