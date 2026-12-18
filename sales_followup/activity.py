@@ -93,7 +93,7 @@ def sync():
         nxt = _date(v.get("FOLLOW_UP_DATE"))
         wanted[row.id] = dict(followup=fu, date=v["_date"],
                               contacted=(str(v.get("ACTIVITY_TYPE") or "").strip() or "Activity")[:255],
-                              channel="OTHER", update_text=f"[{row.table.name}] {text}".strip(),
+                              channel="OTHER", update_text=text.strip(),
                               status=SalesFollowup.STATUS_ACTIVITY,
                               next_date=nxt if nxt and nxt > v["_date"] else None, created_by=row.created_by)
     touched = set()

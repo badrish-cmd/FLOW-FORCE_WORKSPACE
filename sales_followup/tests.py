@@ -589,3 +589,31 @@ class SalesPersonTests(CrmDealsTests):
         self.client.post(reverse("sales_followup:access"), {"owner_action": "1", "company": "FFI",
                                                             "crm_owner": "Umapathi", "owner_user": ""})
         self.assertFalse(SalesOwner.objects.filter(crm_owner="Umapathi").exists())
+
+
+class SharedDealsTests(SalesPersonTests):
+    test_existing_quote_row_adopted_with_its_followups = None
+
+    def test_marketing_deal_worked_by_eva_shows_on_both_pages(self):
+        from . import activity
+        t, add = self._activity_table()
+        add("ENQ/2026/11/2804", "Follow up meeting")            # Marketing (Adhika) deal, worked by Eva
+        activity.sync()
+        mkt = self.row("ENQ/2026/11/2804")
+        self.assertIn(mkt, services.enquiries_of(self.eva, "FFI"))
+        self.assertIn(mkt, services.enquiries_of(self.adhika, "FFI"))
+        self.client.force_login(self.eva)
+        r = self.client.get(reverse("sales_followup:my") + "?view=all")
+        self.assertContains(r, "ENQ/2026/11/2804")
+        self.assertContains(r, "CRM owner: Marketing")
+        self.assertContains(r, "by EVA KRISDA")
+        self.assertEqual(self.client.get(reverse("sales_followup:detail", args=[mkt.id])).status_code, 200)
+        self.assertNotContains(r, "Follow up with")                 # her own page: Log
+
+    def test_admin_page_tabs_and_follow_up_button(self):
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("sales_followup:my") + f"?person={self.adhika.id}&view=all")
+        self.assertContains(r, f"?person={self.eva.id}")              # one tab per sales person
+        self.assertContains(r, "Follow up with ADHIKA")
+        self.assertNotContains(r, '<select name="person"')
+        self.assertContains(r, 'value="ADHIKA"')                       # spoke to pre-filled

@@ -76,10 +76,18 @@ def owner_q(names):
     return q
 
 
+def enquiries_of(user, company):
+    from django.db.models import Q
+    names = owned_names(user, company)
+    worked = FollowupEntry.objects.filter(created_by=user, followup__company=company).values("followup_id")
+    return SalesFollowup.objects.filter(Q(owner_q(names)) | Q(id__in=worked), company=company).distinct()
+
+
 def can_see_followup(user, fu):
     if sees_all(user):
         return True
-    return fu.owner_name.lower() in {n.lower() for n in owned_names(user, fu.company)}
+    return (fu.owner_name.lower() in {n.lower() for n in owned_names(user, fu.company)}
+            or fu.entries.filter(created_by=user).exists())
 
 
 def handler_of(fu):

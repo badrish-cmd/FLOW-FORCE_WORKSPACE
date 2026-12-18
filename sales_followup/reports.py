@@ -24,10 +24,9 @@ def sales_people():
 
 
 def enquiries_of(user, company):
-    names = services.owned_names(user, company)
-    if not names:
-        return SalesFollowup.objects.none()
-    return SalesFollowup.objects.filter(services.owner_q(names), company=company)
+    """Their CRM deals, plus enquiries owned by someone else (e.g. Marketing) that they have worked on
+    (a row in their own sales table or a follow-up they logged)."""
+    return services.enquiries_of(user, company)
 
 
 def needs_action(qs, today):

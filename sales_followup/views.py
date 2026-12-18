@@ -426,9 +426,14 @@ def my_enquiries(request, company="FFI"):
     from . import reports
     user = request.user
     people = None
+    tabs = []
     if services.sees_all(user):
-        people = sorted({so.user for so in SalesOwner.objects.select_related("user").filter(company=company)},
-                        key=lambda u: (u.full_name or u.email).lower())
+        def plist(co):
+            return sorted({so.user for so in SalesOwner.objects.select_related("user").filter(company=co, user__is_active=True)},
+                          key=lambda u: (u.full_name or u.email).lower())
+        people = plist(company)
+        for co in COMPANY_NAMES:
+            tabs.append((co, reverse("sales_followup:my_ffe" if co == "FFE" else "sales_followup:my"), plist(co)))
         pid = request.GET.get("person", "")
         if pid.isdigit():
             user = next((u for u in people if u.id == int(pid)), user)
@@ -457,7 +462,10 @@ def my_enquiries(request, company="FFI"):
     rows.sort(key=lambda r: (not r["red"], not r["fu"].is_open, r["fu"].next_followup_date or today))
     return render(request, "sales_followup/my.html", _ctx(
         request, nav=f"my-{company}", company=company, company_name=COMPANY_NAMES.get(company, company),
-        rows=rows, counts=counts, view=view, q=q, person=user, people=people, stale_days=services.STALE_DAYS,
+        rows=rows, counts=counts, view=view, q=q, person=user, people=people, tabs=tabs, stale_days=services.STALE_DAYS,
+        chasing=user != request.user,
+        chase_name=(user.full_name or user.email) if user != request.user else "",
+        chase_chips=[user.full_name or user.email] if user != request.user else [],
         owners=services.owned_names(user, company)))
 
 
