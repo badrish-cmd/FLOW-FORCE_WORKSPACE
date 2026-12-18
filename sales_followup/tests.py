@@ -565,7 +565,8 @@ class SalesPersonTests(CrmDealsTests):
         r = self.client.get(reverse("sales_followup:weekly"))
         self.assertEqual([p["user"] for p in r.context["people"]], [self.eva])
         mail.outbox.clear()
-        reports.send_weekly_report()
+        with self.settings(SALES_REPORT_FIRST_DATE=""):
+            reports.send_weekly_report()
         managers = [m for m in mail.outbox if "umapathi@flow-force.com" in m.to]
         self.assertEqual(len(managers), 1)
         self.assertEqual(len(managers[0].attachments), 1)
