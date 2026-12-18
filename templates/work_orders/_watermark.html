@@ -1,10 +1,10 @@
-{% if wo.watermark %}
+{% if wo.watermark %}{# not shown while working on the page; only when the page is printed (the PDF has its own) #}
 <style>
+.wo-watermark{display:none}
+@media print{
 .wo-watermark{position:fixed;inset:0;z-index:40;pointer-events:none;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.wo-watermark span{transform:rotate(-24deg);font-weight:900;letter-spacing:.06em;white-space:nowrap;color:rgba(220,38,38,.13);
-  font-size:{% if wo.watermark == 'DRAFT' %}clamp(90px,16vw,260px){% else %}clamp(44px,7vw,120px){% endif %};
-  -webkit-print-color-adjust:exact;print-color-adjust:exact}
-@media print{.wo-watermark{position:fixed}.wo-watermark span{color:rgba(220,38,38,.18)!important}}
+.wo-watermark span{transform:rotate(-24deg);font-weight:900;letter-spacing:.06em;white-space:nowrap;color:rgba(220,38,38,.18)!important;
+  font-size:{% if wo.watermark == 'DRAFT' %}200px{% else %}96px{% endif %};-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 <div class="wo-watermark" aria-hidden="true"><span>{{ wo.watermark }}</span></div>
 {% endif %}
