@@ -432,7 +432,19 @@ CELERY_BEAT_SCHEDULE = {
     },
     'sales-followup-crm-pull': {
         'task': 'sales_followup.tasks.pull_crm_deals',
-        'schedule': crontab(hour=7, minute=0),  # 07:00 AM daily (IST)
+        'schedule': crontab(hour=6, minute=0),  # 06:00 IST = 07:30 Jakarta, before the 8 AM reminders
+    },
+    'sales-followup-activity-sync': {
+        'task': 'sales_followup.tasks.sync_activity_tables',
+        'schedule': crontab(minute='*/15'),
+    },
+    'sales-followup-daily-reminders': {
+        'task': 'sales_followup.tasks.send_daily_sales_reminders',
+        'schedule': crontab(hour=6, minute=30, day_of_week='mon-fri'),  # 08:00 Jakarta
+    },
+    'sales-followup-weekly-report': {
+        'task': 'sales_followup.tasks.send_weekly_sales_report',
+        'schedule': crontab(hour=15, minute=30, day_of_week='fri'),  # 17:00 Jakarta
     },
     'work-orders-overdue-alerts': {
         'task': 'work_orders.tasks.send_overdue_alerts',

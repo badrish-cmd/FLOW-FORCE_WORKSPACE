@@ -1,8 +1,13 @@
 <div class="mb-4 flex flex-wrap items-center gap-2 text-sm">
     {% with on="bg-slate-800 text-white" off="border border-slate-200 bg-white text-slate-700 hover:bg-slate-50" %}
+    {% if sf_sees_all %}
     <a href="{% url 'sales_followup:list' %}" class="rounded-lg px-3 py-1.5 font-semibold {% if nav == 'list-FFI' or nav == 'list' %}{{ on }}{% else %}{{ off }}{% endif %}"><i class="fas fa-list mr-1"></i>Enquiries FFI</a>
     <a href="{% url 'sales_followup:list_ffe' %}" class="rounded-lg px-3 py-1.5 font-semibold {% if nav == 'list-FFE' %}{{ on }}{% else %}{{ off }}{% endif %}"><i class="fas fa-list mr-1"></i>Enquiries FFE</a>
-    <a href="{% url 'sales_followup:followed_up' %}" class="rounded-lg px-3 py-1.5 font-semibold {% if nav == 'done' %}{{ on }}{% else %}{{ off }}{% endif %}"><i class="fas fa-clipboard-check mr-1"></i>Followed-up</a>
+    {% endif %}
+    <a href="{% url 'sales_followup:my' %}" class="rounded-lg px-3 py-1.5 font-semibold {% if nav == 'my-FFI' %}{{ on }}{% else %}{{ off }}{% endif %}"><i class="fas fa-user-check mr-1"></i>{% if sf_sees_all %}Sales person FFI{% else %}My Enquiries FFI{% endif %}</a>
+    <a href="{% url 'sales_followup:my_ffe' %}" class="rounded-lg px-3 py-1.5 font-semibold {% if nav == 'my-FFE' %}{{ on }}{% else %}{{ off }}{% endif %}"><i class="fas fa-user-check mr-1"></i>{% if sf_sees_all %}Sales person FFE{% else %}My Enquiries FFE{% endif %}</a>
+    {% if sf_sees_all %}<a href="{% url 'sales_followup:followed_up' %}" class="rounded-lg px-3 py-1.5 font-semibold {% if nav == 'done' %}{{ on }}{% else %}{{ off }}{% endif %}"><i class="fas fa-clipboard-check mr-1"></i>Followed-up</a>{% endif %}
+    <a href="{% url 'sales_followup:weekly' %}" class="rounded-lg px-3 py-1.5 font-semibold {% if nav == 'weekly' %}{{ on }}{% else %}{{ off }}{% endif %}"><i class="fas fa-file-excel mr-1"></i>Weekly report</a>
     {% if sf_is_manager %}<a href="{% url 'sales_followup:monitor' %}" class="rounded-lg px-3 py-1.5 font-semibold {% if nav == 'monitor' %}{{ on }}{% else %}{{ off }}{% endif %}"><i class="fas fa-chart-bar mr-1"></i>Monitoring</a>{% endif %}
     {% if sf_is_admin %}<a href="{% url 'sales_followup:access' %}" class="rounded-lg px-3 py-1.5 font-semibold {% if nav == 'access' %}{{ on }}{% else %}{{ off }}{% endif %}"><i class="fas fa-user-shield mr-1"></i>Team Access</a>{% endif %}
     {% endwith %}

@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}Weekly report - Sales Follow-up{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-[1200px]">
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">Weekly sales report</h1>
+            <p class="text-sm text-slate-500">Week {{ start|date:"D d M" }} – {{ end|date:"D d M Y" }}. Emailed automatically every Friday 5:00 PM (Jakarta).</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+            <a href="?week={{ prev_week|date:'Y-m-d' }}" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700"><i class="fas fa-chevron-left mr-1"></i>Previous week</a>
+            <a href="?week={{ next_week|date:'Y-m-d' }}" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700">Next week<i class="fas fa-chevron-right ml-1"></i></a>
+            <a href="?week={{ start|date:'Y-m-d' }}&download=1" class="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"><i class="fas fa-file-excel mr-1"></i>Download Excel</a>
+        </div>
+    </div>
+    {% include 'sales_followup/_nav.html' %}
+
+    <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+            <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <tr><th class="px-4 py-3">Sales person</th>
+                    {% for c in companies %}<th class="px-4 py-3">{{ c }} followed / open</th><th class="px-4 py-3">{{ c }} logged</th><th class="px-4 py-3">{{ c }} won / lost</th><th class="px-4 py-3 text-rose-600">{{ c }} no follow-up this week</th>{% endfor %}
+                    <th class="px-4 py-3">Other activities</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+                {% for p in people %}
+                <tr>
+                    <td class="px-4 py-3 font-semibold text-slate-900">{{ p.user.full_name|default:p.user.email }}</td>
+                    {% for c in p.cols %}
+                    {% if c %}<td class="px-4 py-3">{{ c.followed }} / {{ c.open }}</td><td class="px-4 py-3">{{ c.logged }}</td><td class="px-4 py-3">{{ c.won }} / {{ c.lost }}</td><td class="px-4 py-3 font-semibold {% if c.untouched %}text-rose-600{% else %}text-emerald-600{% endif %}">{{ c.untouched|length }}</td>
+                    {% else %}<td class="px-4 py-3 text-slate-300">—</td><td class="px-4 py-3 text-slate-300">—</td><td class="px-4 py-3 text-slate-300">—</td><td class="px-4 py-3 text-slate-300">—</td>{% endif %}
+                    {% endfor %}
+                    <td class="px-4 py-3">{{ p.activities|length }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="10" class="px-4 py-10 text-center text-slate-500">No sales people linked yet (Team Access › CRM deal owners).</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="mt-2 text-xs text-slate-500">"Followed" = enquiries with at least one follow-up or activity this week. "Logged" = follow-ups logged in My Enquiries. The Excel file has every follow-up date by date, the open enquiries with no follow-up, and the other activities from each person's own sales table.</p>
+</div>
+{% endblock %}

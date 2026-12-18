@@ -13,10 +13,10 @@
         <div class="text-sm">
             <div class="font-semibold text-slate-900"><i class="fas fa-handshake mr-1"></i>Zoho CRM ({{ c.company }}) · read-only</div>
             {% if c.is_connected %}
-                <div class="text-slate-600">Connected {{ c.connected_at|date:"M j, Y" }}{% if c.connected_by %} by {{ c.connected_by.full_name|default:c.connected_by.email }}{% endif %}. Deals and Zoho Books quotes are read every day at 7:00 AM.</div>
+                <div class="text-slate-600">Connected {{ c.connected_at|date:"M j, Y" }}{% if c.connected_by %} by {{ c.connected_by.full_name|default:c.connected_by.email }}{% endif %}. Deals and Zoho Books quotes are read every day at 7:30 AM Jakarta time.</div>
                 {% if c.last_pull_at %}<div class="text-xs {% if c.last_pull_ok %}text-emerald-700{% else %}text-amber-700{% endif %}">Last read {{ c.last_pull_at|date:"M j, H:i" }}: {{ c.last_pull_message }}</div>{% endif %}
             {% else %}
-                <div class="text-slate-600">Not connected. Click Connect and sign in with the Zoho account that has the {{ c.company }} CRM. The deals are then read straight away and every day at 7:00 AM.</div>
+                <div class="text-slate-600">Not connected. Click Connect and sign in with the Zoho account that has the {{ c.company }} CRM. The deals are then read straight away and every day at 7:30 AM Jakarta time.</div>
                 {% if not zoho_configured %}<div class="text-xs text-red-700">The Zoho API keys are not set on the server yet.</div>{% endif %}
             {% endif %}
         </div>
@@ -76,6 +76,22 @@
             <li class="text-slate-700"><span class="text-xs text-slate-400">{{ c.created_at|date:"M j, Y H:i" }}</span> · <b>{{ c.changed_by.full_name|default:c.changed_by.email|default:"—" }}</b> changed <b>{{ c.user.full_name|default:c.user.email }}</b>: {{ c.old_level|default:"No access" }} → {{ c.new_level|default:"No access" }}</li>
             {% empty %}<li class="text-slate-500">No changes yet.</li>{% endfor %}
         </ul>
+    </div>
+    <div id="owners" class="mt-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 class="mb-1 font-semibold text-slate-900">CRM deal owners → who follows them up</h2>
+        <p class="mb-3 text-sm text-slate-500">Each sales person sees only the enquiries of the CRM owners linked to them (My Enquiries), gets the 8 AM reminder for them and is in the weekly report. Leave empty = not linked.</p>
+        <table class="min-w-full text-sm">
+            <thead class="text-left text-xs font-semibold uppercase text-slate-500"><tr><th class="py-2 pr-3">Company</th><th class="py-2 pr-3">CRM deal owner</th><th class="py-2 pr-3">Enquiries</th><th class="py-2">Workspace user</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">
+            {% for o in owner_rows %}
+                <tr><td class="py-2 pr-3 font-semibold">{{ o.company }}</td><td class="py-2 pr-3">{{ o.owner }}</td><td class="py-2 pr-3 text-slate-500">{{ o.count }}</td>
+                    <td class="py-2"><form method="post" class="flex items-center gap-2">{% csrf_token %}
+                        <input type="hidden" name="owner_action" value="1"><input type="hidden" name="company" value="{{ o.company }}"><input type="hidden" name="crm_owner" value="{{ o.owner }}">
+                        <select name="owner_user" class="rounded-lg border border-slate-300 py-1 pl-2 pr-8 text-sm"><option value="">— not linked —</option>{% for u in all_users %}<option value="{{ u.id }}" {% if o.user and o.user.id == u.id %}selected{% endif %}>{{ u.full_name|default:u.email }}</option>{% endfor %}</select>
+                        <button class="rounded-lg bg-slate-800 px-3 py-1 text-xs font-semibold text-white">Save</button></form></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 {% endblock %}

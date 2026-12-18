@@ -99,9 +99,15 @@ class SalesFollowupTests(TestCase):
         fu = self.fu()
         self.login(self.chaithra)
         today = timezone.localdate()
+        # next date is compulsory unless Won / Lost
         self.client.post(reverse("sales_followup:detail", args=[fu.id]), {
-            "date": today.isoformat(), "contacted": "Esthie", "channel": "WHATSAPP",
-            "update_text": "Customer reviewing with plant", "status": "REVIEWING", "next_date": ""})
+            "contacted": "Esthie", "update_text": "Customer reviewing with plant", "status": "REVIEWING", "next_date": ""})
+        fu.refresh_from_db()
+        self.assertEqual(fu.followup_count, 0)
+        self.client.post(reverse("sales_followup:detail", args=[fu.id]), {
+            "date": "2020-01-01", "contacted": "Esthie", "channel": "WHATSAPP",       # date is always today
+            "update_text": "Customer reviewing with plant", "status": "REVIEWING",
+            "next_date": (today + timedelta(days=1)).isoformat()})
         fu.refresh_from_db()
         self.assertEqual(fu.status, SalesFollowup.STATUS_REVIEWING)
         self.assertEqual(fu.next_followup_date, today + timedelta(days=1))
@@ -110,7 +116,7 @@ class SalesFollowupTests(TestCase):
         # explicit next date
         self.client.post(reverse("sales_followup:detail", args=[fu.id]), {
             "date": today.isoformat(), "contacted": "sales@flow-force.com", "channel": "EMAIL",
-            "status": "FOLLOWED_UP", "next_date": (today + timedelta(days=5)).isoformat()})
+            "update_text": "Asked for revised price", "status": "NEGOTIATION", "next_date": (today + timedelta(days=5)).isoformat()})
         fu.refresh_from_db()
         self.assertEqual(fu.next_followup_date, today + timedelta(days=5))
         self.assertEqual(fu.followup_count, 2)
@@ -124,13 +130,15 @@ class SalesFollowupTests(TestCase):
 
     def test_entry_edit_delete_permissions(self):
         fu = self.fu()
-        e = services.add_entry(fu, {"contacted": "Esthie", "status": "FOLLOWED_UP"}, self.chaithra)
+        e = services.add_entry(fu, {"contacted": "Esthie", "status": "REVIEWING", "update_text": "u",
+                                    "next_date": timezone.localdate() + timedelta(days=2)}, self.chaithra)
         services.set_access(self.out, "USER", self.admin)
         self.login(self.out)
         self.assertEqual(self.client.post(reverse("sales_followup:entry_delete", args=[e.id])).status_code, 403)
         self.login(self.chaithra)
         self.client.post(reverse("sales_followup:entry_edit", args=[e.id]), {
-            "date": timezone.localdate().isoformat(), "contacted": "Esthie Engela", "status": "REVIEWING"})
+            "contacted": "Esthie Engela", "status": "REVIEWING", "update_text": "u2",
+            "next_date": (timezone.localdate() + timedelta(days=2)).isoformat()})
         e.refresh_from_db()
         self.assertEqual(e.contacted, "Esthie Engela")
         self.assertIsNotNone(e.edited_at)
@@ -150,7 +158,7 @@ class SalesFollowupTests(TestCase):
 
     def test_monitor_counts(self):
         fu = self.fu()
-        services.add_entry(fu, {"contacted": "x", "status": "FOLLOWED_UP"}, self.chaithra)
+        services.add_entry(fu, {"contacted": "x", "status": "LOST", "update_text": "no budget"}, self.chaithra)
         self.login(self.mgr)
         r = self.client.get(reverse("sales_followup:monitor"))
         self.assertContains(r, "Chaithra")
@@ -295,7 +303,8 @@ class CrmDealsTests(TestCase):
         services.sync_all()
         fu = SalesFollowup.objects.get()
         self.assertEqual(fu.crm_id, "")
-        services.add_entry(fu, {"contacted": "Esthie", "status": "REVIEWING"}, self.chaithra)
+        services.add_entry(fu, {"contacted": "Esthie", "status": "REVIEWING", "update_text": "u",
+                                "next_date": timezone.localdate() + timedelta(days=1)}, self.chaithra)
         self.pull()
         fu.refresh_from_db()
         self.assertEqual(fu.crm_id, "4701")
@@ -412,9 +421,9 @@ class FfePageAndFollowedUpTests(CrmDealsTests):
 
     def test_followed_up_page_lists_every_log_with_filters(self):
         self.pull()
-        services.add_entry(self.row("ENQ/2026/11/2801"), {"contacted": "Eva", "status": "REVIEWING",
-                                                         "update_text": "Customer checking"}, self.chaithra)
-        services.add_entry(self.row("ENQ/2026/11/2803"), {"contacted": "Priyanka", "status": "FOLLOWED_UP"}, self.admin)
+        services.add_entry(self.row("ENQ/2026/11/2801"), {"contacted": "Eva", "status": "REVIEWING", "update_text": "Customer checking",
+                                                         "next_date": timezone.localdate() + timedelta(days=1)}, self.chaithra)
+        services.add_entry(self.row("ENQ/2026/11/2803"), {"contacted": "Priyanka", "status": "WON", "update_text": "PO"}, self.admin)
         self.client.force_login(self.chaithra)
         url = reverse("sales_followup:followed_up")
         r = self.client.get(url)
@@ -428,3 +437,148 @@ class FfePageAndFollowedUpTests(CrmDealsTests):
         self.client.force_login(EmployeeUser.objects.create_user(email="x@x.com", password="x", role="EMPLOYEE",
                                                                  full_name="X", status="APPROVED"))
         self.assertEqual(self.client.get(url).status_code, 403)
+
+
+class SalesPersonTests(CrmDealsTests):
+    """My Enquiries, the activity tables, the 8 AM mail and the weekly report."""
+
+    test_existing_quote_row_adopted_with_its_followups = None    # needs the data before the first pull
+
+    def setUp(self):
+        super().setUp()
+        from .models import SalesOwner
+        dept = Department.objects.first()
+        self.eva = EmployeeUser.objects.create_user(email="sales@flow-force.com", password="x", role="EMPLOYEE",
+                                                    department=dept, full_name="EVA KRISDA", status="APPROVED")
+        self.adhika = EmployeeUser.objects.create_user(email="info@flow-force.com", password="x", role="EMPLOYEE",
+                                                       department=dept, full_name="ADHIKA", status="APPROVED")
+        services.set_access(self.eva, "USER", self.admin)       # even with User level she sees only her own
+        SalesOwner.objects.create(company="FFI", crm_owner="Eva Krisda", user=self.eva)
+        SalesOwner.objects.create(company="FFI", crm_owner="Marketing", user=self.adhika)
+        self.pull()
+
+    def test_sales_person_sees_only_own_enquiries_and_logs(self):
+        self.client.force_login(self.eva)
+        self.assertRedirects(self.client.get(reverse("sales_followup:list")), reverse("sales_followup:my"))
+        r = self.client.get(reverse("sales_followup:my") + "?view=all")
+        self.assertContains(r, "ENQ/2026/11/2801")
+        self.assertNotContains(r, "ENQ/2026/11/2804")              # Marketing -> Adhika
+        self.assertEqual(self.client.get(reverse("sales_followup:detail", args=[self.row("ENQ/2026/11/2804").id])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("sales_followup:followed_up")).status_code, 403)
+        fu = self.row("ENQ/2026/11/2801")
+        today = timezone.localdate()
+        self.client.post(reverse("sales_followup:log", args=[fu.id]), {
+            "contacted": "Pak Budi", "update_text": "Will reply Monday", "status": "NEGOTIATION",
+            "next_date": (today + timedelta(days=3)).isoformat(), "next": "/sales-followup/my/"})
+        fu.refresh_from_db()
+        self.assertEqual(fu.status, "NEGOTIATION")
+        self.assertEqual(fu.entries.get().date, today)
+        self.assertFalse(services.is_stale(fu))
+        self.client.post(reverse("sales_followup:log", args=[fu.id]), {
+            "contacted": "Pak Budi", "update_text": "PO in", "status": "WON"})      # no next date needed
+        fu.refresh_from_db()
+        self.assertEqual(fu.status, "WON")
+        self.assertIsNone(fu.next_followup_date)
+        # Adhika sees the Marketing deal; managers can pick any person
+        self.client.force_login(self.adhika)
+        self.assertContains(self.client.get(reverse("sales_followup:my") + "?view=all"), "ENQ/2026/11/2804")
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("sales_followup:my") + f"?view=all&person={self.adhika.id}")
+        self.assertContains(r, "ENQ/2026/11/2804")
+
+    def test_stale_after_three_days_and_daily_mail(self):
+        from django.core import mail
+        from . import reports
+        fu = self.row("ENQ/2026/11/2803")
+        SalesFollowup.objects.filter(pk=fu.pk).update(crm_created=timezone.localdate() - timedelta(days=5),
+                                                      next_followup_date=timezone.localdate() + timedelta(days=9))
+        fu.refresh_from_db()
+        self.assertTrue(services.is_stale(fu))
+        mail.outbox.clear()
+        self.assertGreaterEqual(reports.send_daily_reminders(), 1)
+        to_eva = [m for m in mail.outbox if m.to == ["sales@flow-force.com"]]
+        self.assertEqual(len(to_eva), 1)
+        self.assertIn("ENQ/2026/11/2803", to_eva[0].alternatives[0][0])
+        # Lost stops the reminders
+        services.add_entry(fu, {"contacted": "x", "update_text": "no budget", "status": "LOST"}, self.eva)
+        fu.refresh_from_db()
+        self.assertNotIn(fu, [f for f, _ in reports.needs_action(reports.enquiries_of(self.eva, "FFI"),
+                                                                  timezone.localdate())])
+
+    def _activity_table(self):
+        from tables.models import CellValue, Column, Row, Table
+        t = Table.objects.create(name="Sales Executive - Eva", job_type="SALES", created_by=self.admin)
+        cols = {c.name: c for c in t.columns.all()}
+        for n in ("ENQUIRY_NUMBER", "ACTIVITY_TYPE", "ACTION_TAKEN", "CUSTOMER_NAME", "DATE", "FOLLOW_UP_DATE", "STATUS"):
+            if n not in cols:
+                cols[n] = Column.objects.create(table=t, name=n, data_type="TEXT", position=90 + len(cols))
+
+        def add(enq, action, day=None):
+            r = Row.objects.create(table=t, created_by=self.eva)
+            for k, v in {"ENQUIRY_NUMBER": enq, "ACTIVITY_TYPE": "WhatsApp Follow-up", "ACTION_TAKEN": action,
+                         "CUSTOMER_NAME": "PT X", "DATE": (day or timezone.localdate()).isoformat(),
+                         "STATUS": "Follow-up"}.items():
+                CellValue.objects.update_or_create(row=r, column=cols[k], defaults={"value": v})
+            return r
+        return t, add
+
+    def test_activity_rows_with_enquiry_go_into_history(self):
+        from . import activity
+        self.assertEqual(activity.norm_enq(" enq / 2026/11/2803 "), "ENQ/2026/11/2803")
+        self.assertEqual(activity.norm_enq("-"), "")
+        t, add = self._activity_table()
+        r1 = add(" ENQ/2026/11/2803", "FU submission quotation")
+        add("-", "Submit company profile")                         # not an enquiry: stays an activity only
+        res = activity.sync()
+        self.assertEqual(res["added"], 1)
+        fu = self.row("ENQ/2026/11/2803")
+        e = fu.entries.get()
+        self.assertEqual(e.source, "TABLE")
+        self.assertIn("FU submission quotation", e.update_text)
+        self.assertEqual(fu.status, "FOLLOWED_UP")
+        self.assertFalse(services.can_change_entry(self.admin, e))   # change it in the table
+        r1.is_archived = True
+        r1.save()
+        self.assertEqual(activity.sync()["removed"], 1)
+
+    def test_weekly_report_excel_and_mails(self):
+        from django.core import mail
+        from openpyxl import load_workbook
+        import io
+        from . import reports
+        t, add = self._activity_table()
+        add("-", "Introduction call")
+        fu = self.row("ENQ/2026/11/2801")
+        services.add_entry(fu, {"contacted": "Pak Budi", "update_text": "Reviewing", "status": "REVIEWING",
+                                "next_date": timezone.localdate() + timedelta(days=2)}, self.eva)
+        start, end, people = reports.build_week()
+        eva = next(p for p in people if p["user"] == self.eva)
+        self.assertEqual(eva["companies"]["FFI"]["logged"], 1)
+        self.assertEqual(len(eva["activities"]), 1)
+        wb = load_workbook(io.BytesIO(reports.excel(start, end, people)))
+        self.assertIn("Summary", wb.sheetnames)
+        self.assertIn("EVA KRISDA", wb.sheetnames)
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("sales_followup:weekly") + "?download=1")
+        self.assertEqual(r["Content-Type"], reports.XLSX)
+        self.client.force_login(self.eva)                               # her own part only
+        r = self.client.get(reverse("sales_followup:weekly"))
+        self.assertEqual([p["user"] for p in r.context["people"]], [self.eva])
+        mail.outbox.clear()
+        reports.send_weekly_report()
+        managers = [m for m in mail.outbox if "umapathi@flow-force.com" in m.to]
+        self.assertEqual(len(managers), 1)
+        self.assertEqual(len(managers[0].attachments), 1)
+        self.assertTrue(any(m.to == ["sales@flow-force.com"] for m in mail.outbox))
+
+    def test_owner_mapping_on_team_access(self):
+        from .models import SalesOwner
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("sales_followup:access"))
+        self.assertContains(r, "CRM deal owners")
+        self.client.post(reverse("sales_followup:access"), {"owner_action": "1", "company": "FFI",
+                                                            "crm_owner": "Umapathi", "owner_user": self.adhika.id})
+        self.assertTrue(SalesOwner.objects.filter(crm_owner="Umapathi", user=self.adhika).exists())
+        self.client.post(reverse("sales_followup:access"), {"owner_action": "1", "company": "FFI",
+                                                            "crm_owner": "Umapathi", "owner_user": ""})
+        self.assertFalse(SalesOwner.objects.filter(crm_owner="Umapathi").exists())

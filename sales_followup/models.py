@@ -57,18 +57,29 @@ class SalesFollowup(models.Model):
     STATUS_WAITING = "WAITING"
     STATUS_FOLLOWED_UP = "FOLLOWED_UP"
     STATUS_REVIEWING = "REVIEWING"
+    STATUS_NEGOTIATION = "NEGOTIATION"
+    STATUS_PO_EXPECTED = "PO_EXPECTED"
     STATUS_WON = "WON"
     STATUS_LOST = "LOST"
     STATUS_CANCELLED = "CANCELLED"
+    STATUS_ACTIVITY = "ACTIVITY"
     STATUS_CHOICES = [
         (STATUS_WAITING, "Waiting for update"),
         (STATUS_FOLLOWED_UP, "Followed up"),
-        (STATUS_REVIEWING, "Customer reviewing"),
-        (STATUS_WON, "PO received / Won"),
-        (STATUS_LOST, "Lost"),
+        (STATUS_REVIEWING, "Customer reviewing / no reply yet"),
+        (STATUS_NEGOTIATION, "Negotiation / revised quote asked"),
+        (STATUS_PO_EXPECTED, "PO expected"),
+        (STATUS_WON, "PO received (Won)"),
+        (STATUS_LOST, "Lost / not interested"),
         (STATUS_CANCELLED, "Cancelled"),
+        (STATUS_ACTIVITY, "Activity (from sales table)"),
     ]
-    ENTRY_STATUSES = STATUS_CHOICES[:5]
+    # what a follow-up can be marked as (one per follow-up)
+    ENTRY_STATUSES = [(STATUS_REVIEWING, "Customer reviewing / no reply yet"),
+                      (STATUS_NEGOTIATION, "Negotiation / revised quote asked"),
+                      (STATUS_PO_EXPECTED, "PO expected"),
+                      (STATUS_WON, "PO received (Won)"),
+                      (STATUS_LOST, "Lost / not interested")]
     CLOSED = (STATUS_WON, STATUS_LOST, STATUS_CANCELLED)
 
     company = models.CharField(max_length=5, default="FFI", db_index=True)
@@ -133,7 +144,22 @@ class SalesFollowup(models.Model):
         return [self.owner_name or "Sales team"]
 
 
+class SalesOwner(models.Model):
+    """Which Workspace user handles the CRM deals of a deal owner (e.g. Reyza Susanto -> Lia, Marketing -> Adhika)."""
+    company = models.CharField(max_length=5, default="FFI")
+    crm_owner = models.CharField(max_length=120, help_text="Deal owner name as in Zoho CRM")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="sales_owner_links")
+
+    class Meta:
+        ordering = ["company", "crm_owner"]
+        constraints = [models.UniqueConstraint(fields=["company", "crm_owner"], name="sf_one_user_per_crm_owner")]
+
+    def __str__(self):
+        return f"{self.company} {self.crm_owner} -> {self.user}"
+
+
 class FollowupEntry(models.Model):
+    SOURCE_FORM, SOURCE_TABLE = "FORM", "TABLE"
     CHANNEL_CHOICES = [("EMAIL", "Email"), ("WHATSAPP", "WhatsApp"), ("CALL", "Call"), ("MEETING", "Meeting"), ("OTHER", "Other")]
 
     followup = models.ForeignKey(SalesFollowup, on_delete=models.CASCADE, related_name="entries")
@@ -141,8 +167,11 @@ class FollowupEntry(models.Model):
     contacted = models.CharField(max_length=255, help_text="Who she followed up with")
     channel = models.CharField(max_length=20, choices=CHANNEL_CHOICES, default="EMAIL")
     update_text = models.TextField("Update received", blank=True)
-    status = models.CharField(max_length=20, choices=SalesFollowup.ENTRY_STATUSES)
+    status = models.CharField(max_length=20, choices=SalesFollowup.STATUS_CHOICES)
     next_date = models.DateField(null=True, blank=True)
+    # FORM = logged in Sales Follow-up; TABLE = copied from a sales person's activity table (row with an enquiry no.)
+    source = models.CharField(max_length=10, default="FORM", db_index=True)
+    source_row_id = models.IntegerField(null=True, blank=True, unique=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     edited_at = models.DateTimeField(null=True, blank=True)

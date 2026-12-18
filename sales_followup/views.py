@@ -25,8 +25,15 @@ def _forbid(msg=NO_ACCESS):
     return HttpResponseForbidden(msg)
 
 
+def _back(request, fu):
+    if services.sees_all(request.user):
+        return reverse("sales_followup:list_ffe" if fu.company == "FFE" else "sales_followup:list")
+    return reverse("sales_followup:my_ffe" if fu.company == "FFE" else "sales_followup:my")
+
+
 def _ctx(request, **extra):
     extra.update({"sf_is_manager": services.is_manager(request.user), "sf_is_admin": services.is_admin(request.user),
+                  "sf_sees_all": services.sees_all(request.user), "sf_is_sales": services.is_sales_person(request.user),
                   "statuses": SalesFollowup.STATUS_CHOICES, "entry_statuses": SalesFollowup.ENTRY_STATUSES,
                   "channels": FollowupEntry.CHANNEL_CHOICES, "today": timezone.localdate()})
     return extra
@@ -53,7 +60,8 @@ def _parse_date(s):
 
 
 def _entry_data(post):
-    return {"date": _parse_date(post.get("date")) or timezone.localdate(), "contacted": post.get("contacted", ""),
+    # the follow-up date is always today (set automatically)
+    return {"date": timezone.localdate(), "contacted": post.get("contacted", ""),
             "channel": post.get("channel") or "OTHER", "update_text": post.get("update_text", ""),
             "status": post.get("status", ""), "next_date": _parse_date(post.get("next_date"))}
 
@@ -81,7 +89,9 @@ COMPANY_NAMES = {"FFI": "PT. Flow Force Indonesia", "FFE": "PT. Flow Force Engin
 
 @login_required
 def followup_list(request, company="FFI"):
-    if not services.can_use(request.user):
+    if not services.sees_all(request.user):
+        if services.is_sales_person(request.user):
+            return redirect("sales_followup:my_ffe" if company == "FFE" else "sales_followup:my")
         return _forbid()
     try:
         services.sync_all()
@@ -170,7 +180,7 @@ def followup_list(request, company="FFI"):
 @login_required
 def followed_up(request):
     """Every follow-up logged (one row per log), newest first, with filters."""
-    if not services.can_use(request.user):
+    if not services.sees_all(request.user):
         return _forbid()
     from urllib.parse import urlencode
     g = request.GET
@@ -205,9 +215,9 @@ def followed_up(request):
 
 @login_required
 def followup_detail(request, pk):
-    if not services.can_use(request.user):
-        return _forbid()
     fu = get_object_or_404(SalesFollowup, pk=pk)
+    if not services.can_see_followup(request.user, fu):
+        return _forbid()
     if request.method == "POST":
         try:
             services.add_entry(fu, _entry_data(request.POST), request.user)
@@ -218,7 +228,7 @@ def followup_detail(request, pk):
             return redirect("sales_followup:detail", fu.pk)
     entries = fu.entries.select_related("created_by")
     return render(request, "sales_followup/detail.html", _ctx(
-        request, fu=fu, entries=entries, contacts=_contacts(fu),
+        request, fu=fu, entries=entries, contacts=_contacts(fu), back_url=_back(request, fu),
         can_change={e.id: services.can_change_entry(request.user, e) for e in entries},
         default_next=timezone.localdate() + timedelta(days=1),
         logs=fu.logs.select_related("user")[:30]))
@@ -227,14 +237,14 @@ def followup_detail(request, pk):
 
 @login_required
 def entry_edit(request, entry_id):
-    if not services.can_use(request.user):
-        return _forbid()
     entry = get_object_or_404(FollowupEntry.objects.select_related("followup"), pk=entry_id)
+    if not services.can_see_followup(request.user, entry.followup):
+        return _forbid()
     if not services.can_change_entry(request.user, entry):
         return _forbid("You can only change your own entries.")
     if request.method == "POST":
         try:
-            services.edit_entry(entry, _entry_data(request.POST), request.user)
+            services.edit_entry(entry, {**_entry_data(request.POST), "date": entry.date}, request.user)
         except services.FollowupError as e:
             messages.error(request, str(e))
         else:
@@ -247,9 +257,9 @@ def entry_edit(request, entry_id):
 @login_required
 @require_POST
 def entry_delete(request, entry_id):
-    if not services.can_use(request.user):
+    entry = get_object_or_404(FollowupEntry.objects.select_related("followup"), pk=entry_id)
+    if not services.can_see_followup(request.user, entry.followup):
         return _forbid()
-    entry = get_object_or_404(FollowupEntry, pk=entry_id)
     fu_id = entry.followup_id
     try:
         services.delete_entry(entry, request.user)
@@ -292,6 +302,18 @@ def monitor(request):
 def team_access(request):
     if not services.is_admin(request.user):
         return _forbid("Only Admins and Super Admins can manage access.")
+    if request.method == "POST" and request.POST.get("owner_action"):
+        from .models import SalesOwner
+        company, owner = request.POST.get("company", "FFI"), request.POST.get("crm_owner", "").strip()
+        uid = request.POST.get("owner_user", "")
+        if owner and company in COMPANY_NAMES:
+            if uid.isdigit():
+                SalesOwner.objects.update_or_create(company=company, crm_owner=owner,
+                                                    defaults={"user": get_object_or_404(User, pk=int(uid))})
+            else:
+                SalesOwner.objects.filter(company=company, crm_owner=owner).delete()
+            messages.success(request, f"{company} {owner}: updated.")
+        return redirect(reverse("sales_followup:access") + "#owners")
     if request.method == "POST":
         target = get_object_or_404(User, pk=request.POST.get("user_id"))
         try:
@@ -314,8 +336,19 @@ def team_access(request):
     rows.sort(key=lambda r: (0 if r["admin"] else 1 if r["level"] else 2, (r["user"].full_name or r["user"].email).lower()))
     from vendor_quotes.services import zoho
     conns = [CrmConnection.get(c) for c in crm.companies()]
+    from .models import SalesOwner
+    links = {(so.company, so.crm_owner.lower()): so for so in SalesOwner.objects.select_related("user")}
+    owner_rows = []
+    for company in COMPANY_NAMES:
+        names = set(SalesFollowup.objects.filter(company=company).exclude(owner_name="")
+                    .values_list("owner_name", flat=True).distinct())
+        names |= {so.crm_owner for so in links.values() if so.company == company}
+        for n in sorted(names, key=str.lower):
+            so = links.get((company, n.lower()))
+            owner_rows.append({"company": company, "owner": so.crm_owner if so else n, "user": so.user if so else None,
+                               "count": SalesFollowup.objects.filter(company=company, owner_name__iexact=n).count()})
     return render(request, "sales_followup/access.html", _ctx(
-        request, rows=rows, q=q, crm_conns=conns, zoho_configured=zoho.is_configured(), changes=FollowupAccessChange.objects.select_related("user", "changed_by")[:30]))
+        request, rows=rows, owner_rows=owner_rows, all_users=User.objects.filter(is_active=True).order_by("full_name", "email"), q=q, crm_conns=conns, zoho_configured=zoho.is_configured(), changes=FollowupAccessChange.objects.select_related("user", "changed_by")[:30]))
 
 
 # ---------------------------------------------------------------- Zoho CRM connection (admins)
@@ -382,3 +415,85 @@ def crm_disconnect(request):
     crm.disconnect(company)
     messages.success(request, f"Zoho CRM disconnected for {company}.")
     return redirect("sales_followup:access")
+
+
+# ---------------------------------------------------------------- My Enquiries (each sales person)
+
+@login_required
+def my_enquiries(request, company="FFI"):
+    """A sales person's own enquiries (by CRM deal owner): enquiry no., customer, last update, status + Log."""
+    from .models import SalesOwner
+    from . import reports
+    user = request.user
+    people = None
+    if services.sees_all(user):
+        people = sorted({so.user for so in SalesOwner.objects.select_related("user").filter(company=company)},
+                        key=lambda u: (u.full_name or u.email).lower())
+        pid = request.GET.get("person", "")
+        if pid.isdigit():
+            user = next((u for u in people if u.id == int(pid)), user)
+        elif not services.owned_names(user, company) and people:
+            user = people[0]
+    elif not services.is_sales_person(user):
+        return _forbid()
+    today = timezone.localdate()
+    qs = reports.enquiries_of(user, company)
+    view = request.GET.get("view", "action")
+    q = request.GET.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(enquiry_no__icontains=q) | Q(customer_name__icontains=q))
+    rows = []
+    for fu in qs.prefetch_related("entries").order_by("-crm_created", "-id"):
+        last = next(iter(fu.entries.all()), None)
+        due = fu.is_open and fu.next_followup_date and fu.next_followup_date <= today
+        stale = services.is_stale(fu, today)
+        rows.append({"fu": fu, "last": last, "red": bool(due or stale), "due": due, "stale": stale})
+    counts = {"action": sum(1 for r in rows if r["red"]), "open": sum(1 for r in rows if r["fu"].is_open),
+              "all": len(rows)}
+    if view == "action":
+        rows = [r for r in rows if r["red"]]
+    elif view == "open":
+        rows = [r for r in rows if r["fu"].is_open]
+    rows.sort(key=lambda r: (not r["red"], not r["fu"].is_open, r["fu"].next_followup_date or today))
+    return render(request, "sales_followup/my.html", _ctx(
+        request, nav=f"my-{company}", company=company, company_name=COMPANY_NAMES.get(company, company),
+        rows=rows, counts=counts, view=view, q=q, person=user, people=people, stale_days=services.STALE_DAYS,
+        owners=services.owned_names(user, company)))
+
+
+@login_required
+@require_POST
+def log_followup(request, pk):
+    """Log a follow-up from My Enquiries (date = today)."""
+    fu = get_object_or_404(SalesFollowup, pk=pk)
+    if not services.can_see_followup(request.user, fu):
+        return _forbid()
+    try:
+        services.add_entry(fu, _entry_data(request.POST), request.user)
+    except services.FollowupError as e:
+        messages.error(request, f"{fu.enquiry_no}: {e}")
+    else:
+        messages.success(request, f"Follow-up logged for {fu.enquiry_no}.")
+    nxt = request.POST.get("next", "")
+    return redirect(nxt if nxt.startswith("/sales-followup/") else _back(request, fu))
+
+
+@login_required
+def weekly_report(request):
+    """The weekly report on screen + Excel download. Managers see everyone; a sales person sees their own."""
+    from . import reports
+    if not (services.sees_all(request.user) or services.is_sales_person(request.user)):
+        return _forbid()
+    day = _parse_date(request.GET.get("week")) or timezone.localdate()
+    only = None if services.sees_all(request.user) else request.user
+    start, end, people = reports.build_week(day, only_user=only)
+    if request.GET.get("download") == "1":
+        from django.http import HttpResponse
+        resp = HttpResponse(reports.excel(start, end, people), content_type=reports.XLSX)
+        resp["Content-Disposition"] = f'attachment; filename="Sales follow-up report {start:%d %b} - {end:%d %b %Y}.xlsx"'
+        return resp
+    for p in people:
+        p["cols"] = [p["companies"].get(c) for c in reports.COMPANIES]
+    return render(request, "sales_followup/weekly.html", _ctx(
+        request, nav="weekly", start=start, end=end, people=people, companies=reports.COMPANIES,
+        prev_week=start - timedelta(days=7), next_week=start + timedelta(days=7)))

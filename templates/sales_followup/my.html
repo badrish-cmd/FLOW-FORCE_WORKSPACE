@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block title %}My Enquiries {{ company }} - Sales Follow-up{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-[1200px]" x-data="{ open: null }">
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">{% if sf_sees_all %}Sales person{% else %}My Enquiries{% endif %} · {{ company }} <span class="text-base font-semibold text-slate-500">{{ company_name }}</span></h1>
+            <p class="text-sm text-slate-500">{% if sf_sees_all %}{{ person.full_name|default:person.email }}'s enquiries{% else %}Your enquiries from Zoho CRM{% endif %}{% if owners %} (CRM owner: {{ owners|join:", " }}){% endif %}. Log every follow-up here. <span class="font-semibold text-rose-600">Red</span> = due, or no follow-up for {{ stale_days }}+ days.</p>
+        </div>
+        {% if people %}
+        <form method="get" class="flex items-center gap-2 text-sm">
+            <input type="hidden" name="view" value="{{ view }}">
+            <label class="font-semibold text-slate-600">Sales person</label>
+            <select name="person" onchange="this.form.submit()" class="rounded-lg border border-slate-300 py-1.5 pl-3 pr-8 text-sm">
+                {% for u in people %}<option value="{{ u.id }}" {% if u.id == person.id %}selected{% endif %}>{{ u.full_name|default:u.email }}</option>{% endfor %}
+            </select>
+        </form>
+        {% endif %}
+    </div>
+    {% include 'sales_followup/_nav.html' %}
+    {% if messages %}{% for m in messages %}<div class="mb-3 rounded-lg border px-4 py-2 text-sm {% if m.tags == 'error' %}border-rose-200 bg-rose-50 text-rose-700{% else %}border-emerald-200 bg-emerald-50 text-emerald-700{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
+
+    <div class="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <a href="?view=action{% if people %}&person={{ person.id }}{% endif %}" class="rounded-full px-3 py-1 font-semibold {% if view == 'action' %}bg-rose-600 text-white{% else %}border border-rose-200 bg-white text-rose-700{% endif %}">Needs follow-up ({{ counts.action }})</a>
+        <a href="?view=open{% if people %}&person={{ person.id }}{% endif %}" class="rounded-full px-3 py-1 font-semibold {% if view == 'open' %}bg-slate-800 text-white{% else %}border border-slate-200 bg-white text-slate-700{% endif %}">Open ({{ counts.open }})</a>
+        <a href="?view=all{% if people %}&person={{ person.id }}{% endif %}" class="rounded-full px-3 py-1 font-semibold {% if view == 'all' %}bg-slate-800 text-white{% else %}border border-slate-200 bg-white text-slate-700{% endif %}">All ({{ counts.all }})</a>
+        <form method="get" class="ml-auto flex gap-2">
+            <input type="hidden" name="view" value="{{ view }}">{% if people %}<input type="hidden" name="person" value="{{ person.id }}">{% endif %}
+            <input name="q" value="{{ q }}" placeholder="Search enquiry no. / customer" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+            <button class="rounded-lg bg-slate-800 px-3 py-1.5 text-sm font-semibold text-white">Search</button>
+        </form>
+    </div>
+
+    <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+            <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <tr><th class="px-4 py-3">Enquiry no.</th><th class="px-4 py-3">Customer</th><th class="px-4 py-3">Update</th><th class="px-4 py-3">Status</th><th class="px-4 py-3"></th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+                {% for r in rows %}
+                <tr class="align-top {% if r.red %}bg-rose-50/60{% endif %}">
+                    <td class="whitespace-nowrap px-4 py-3"><a href="{% url 'sales_followup:detail' r.fu.id %}" class="font-semibold {% if r.red %}text-rose-700{% else %}text-slate-900{% endif %} hover:underline">{{ r.fu.enquiry_no }}</a>
+                        {% if r.red %}<div class="text-[11px] font-semibold text-rose-600">{% if r.due %}{% if r.fu.next_followup_date < today %}Overdue{% else %}Due today{% endif %}{% else %}No follow-up {{ stale_days }}+ days{% endif %}</div>{% endif %}</td>
+                    <td class="max-w-[280px] px-4 py-3 font-semibold text-slate-800">{{ r.fu.customer_name|default:"—" }}</td>
+                    <td class="max-w-[420px] px-4 py-3 text-slate-600">{% if r.last %}{{ r.last.update_text|truncatechars:160|default:"—" }}<div class="text-[11px] text-slate-400">{{ r.last.date|date:"M j" }}</div>{% else %}<span class="text-slate-400">No follow-up yet</span>{% endif %}</td>
+                    <td class="px-4 py-3">{% include 'sales_followup/_status.html' with status=r.fu.status %}</td>
+                    <td class="whitespace-nowrap px-4 py-3 text-right">{% if r.fu.status != 'CANCELLED' %}<button type="button" @click="open = {{ r.fu.id }}" class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"><i class="fas fa-pen mr-1"></i>Log</button>{% endif %}</td>
+                </tr>
+                {% if r.fu.status != 'CANCELLED' %}
+                <tr x-show="open === {{ r.fu.id }}" x-cloak class="bg-blue-50/40"><td colspan="5" class="px-4 py-4">
+                    <form method="post" action="{% url 'sales_followup:log' r.fu.id %}" class="rounded-xl border border-blue-200 bg-white p-4">
+                        {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <div class="mb-2 text-sm font-semibold text-slate-800">Log follow-up · {{ r.fu.enquiry_no }} · {{ r.fu.customer_name }} <span class="font-normal text-slate-400">(date: today, {{ today|date:"M j, Y" }})</span></div>
+                        {% with fu=r.fu e_contacted="" e_status="" e_next=None e_update="" %}{% include 'sales_followup/_entry_fields.html' %}{% endwith %}
+                        <div class="mt-3 flex gap-2"><button class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">Save follow-up</button><button type="button" @click="open = null" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600">Cancel</button></div>
+                    </form>
+                </td></tr>
+                {% endif %}
+                {% empty %}
+                <tr><td colspan="5" class="px-4 py-12 text-center text-slate-500">{% if view == 'action' %}<i class="fas fa-check-circle mb-2 block text-3xl text-emerald-400"></i>Nothing needs a follow-up right now.{% elif not owners %}No CRM deal owner is linked to this login yet. Please ask an admin (Sales Follow-up › Team Access › CRM deal owners).{% else %}No enquiries.{% endif %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+<style>[x-cloak]{display:none!important}</style>
+{% endblock %}

@@ -37,7 +37,69 @@ def level(user):
 
 
 def can_use(user):
+    """The full Sales Follow-up (all enquiries)."""
     return level(user) is not None
+
+
+STALE_DAYS = 3
+
+
+def owned_names(user, company):
+    """CRM deal owner names whose enquiries this user handles."""
+    from .models import SalesOwner
+    if not user or not user.is_authenticated:
+        return []
+    return list(SalesOwner.objects.filter(user=user, company=company).values_list("crm_owner", flat=True))
+
+
+def is_sales_person(user):
+    from .models import SalesOwner
+    return bool(user and user.is_authenticated and SalesOwner.objects.filter(user=user).exists())
+
+
+def can_use_any(user):
+    """Sidebar / My Enquiries: full users or sales people (own enquiries only)."""
+    return can_use(user) or is_sales_person(user)
+
+
+def sees_all(user):
+    """All enquiries: Admins, Managers and Users (Chaithra). Sales people (deal owners) see only their own,
+    even if they also have the User level."""
+    return is_manager(user) or (can_use(user) and not is_sales_person(user))
+
+
+def owner_q(names):
+    from django.db.models import Q
+    q = Q(pk__in=[])
+    for n in names:
+        q |= Q(owner_name__iexact=n)
+    return q
+
+
+def can_see_followup(user, fu):
+    if sees_all(user):
+        return True
+    return fu.owner_name.lower() in {n.lower() for n in owned_names(user, fu.company)}
+
+
+def handler_of(fu):
+    """The Workspace user who handles this enquiry (by its CRM owner), or None."""
+    from .models import SalesOwner
+    so = SalesOwner.objects.filter(company=fu.company, crm_owner__iexact=fu.owner_name).select_related("user").first()
+    return so.user if so else None
+
+
+def last_activity(fu):
+    return fu.last_followup_date or fu.crm_created or (timezone.localtime(fu.created_at).date() if fu.created_at else None)
+
+
+def is_stale(fu, today=None):
+    """Open and no follow-up for STALE_DAYS days (counted from the enquiry date when never followed up)."""
+    today = today or timezone.localdate()
+    if not fu.is_open:
+        return False
+    last = last_activity(fu)
+    return bool(last and (today - last).days >= STALE_DAYS)
 
 
 def is_manager(user):
@@ -45,7 +107,9 @@ def is_manager(user):
 
 
 def can_change_entry(user, entry):
-    return is_manager(user) or (can_use(user) and entry.created_by_id == user.id)
+    if entry.source == FollowupEntry.SOURCE_TABLE:
+        return False                 # change it in the sales table it came from
+    return is_manager(user) or (can_use_any(user) and entry.created_by_id == user.id)
 
 
 @transaction.atomic
@@ -193,10 +257,16 @@ def recompute(fu):
     fu.followup_count = len(entries)
     if entries:
         last = entries[0]
+        # status comes from the last real follow-up; activity rows from sales tables only count as contact
+        status_entry = next((e for e in entries if e.source == FollowupEntry.SOURCE_FORM), None)
         fu.last_followup_date = last.date
         if fu.status != SalesFollowup.STATUS_CANCELLED:
-            fu.status = last.status
-        fu.next_followup_date = last.next_date or (last.date + timedelta(days=1))
+            if status_entry:
+                fu.status = status_entry.status
+            elif fu.status in (SalesFollowup.STATUS_WAITING, SalesFollowup.STATUS_ACTIVITY):
+                fu.status = SalesFollowup.STATUS_FOLLOWED_UP
+        nxt = next((e.next_date for e in entries if e.next_date), None)
+        fu.next_followup_date = None if fu.status in SalesFollowup.CLOSED else (nxt or (last.date + timedelta(days=1)))
     else:
         fu.last_followup_date = None
         if fu.status != SalesFollowup.STATUS_CANCELLED:
@@ -210,18 +280,20 @@ def recompute(fu):
 def _clean(data):
     contacted = (data.get("contacted") or "").strip()
     if not contacted:
-        raise FollowupError("Please write who you followed up with.")
-    status = data.get("status") or SalesFollowup.STATUS_FOLLOWED_UP
+        raise FollowupError("Please write who you spoke to.")
+    if not (data.get("update_text") or "").strip():
+        raise FollowupError("Please write the update.")
+    status = data.get("status") or ""
     if status not in dict(SalesFollowup.ENTRY_STATUSES):
         raise FollowupError("Pick a status.")
     date = data.get("date") or timezone.localdate()
     next_date = data.get("next_date") or None
     if status in (SalesFollowup.STATUS_WON, SalesFollowup.STATUS_LOST):
-        next_date = None
+        next_date = None                              # closed: no next follow-up
     elif not next_date:
-        next_date = date + timedelta(days=1)          # not given -> next day
+        raise FollowupError("Please pick the next follow-up date.")
     elif next_date < date:
-        raise FollowupError("The next follow-up date can't be before the follow-up date.")
+        raise FollowupError("The next follow-up date can't be before today.")
     return {"date": date, "contacted": contacted[:255], "channel": data.get("channel") or "EMAIL",
             "update_text": (data.get("update_text") or "").strip(), "status": status, "next_date": next_date}
 
