@@ -172,13 +172,14 @@ def _canvas_maker(wo):
             w, h = PAGE_W, PAGE_H
             top = h - 7 * mm
             self.saveState()
-            if not wo.number:
+            mark = wo.watermark
+            if mark:   # big watermark until the GM approves
                 self.saveState()
-                self.setFont("Helvetica-Bold", 80)
-                self.setFillColor(colors.Color(0.85, 0.1, 0.1, alpha=0.06))
-                self.translate(w / 2, h / 2 - 10 * mm)
+                self.setFont("Helvetica-Bold", 150 if mark == "DRAFT" else 72)
+                self.setFillColor(colors.Color(0.85, 0.1, 0.1, alpha=0.16))
+                self.translate(w / 2, h / 2 - 8 * mm)
                 self.rotate(22)
-                self.drawCentredString(0, 0, "DRAFT")
+                self.drawCentredString(0, -40, mark)
                 self.restoreState()
             # logo + company
             if os.path.exists(LOGO):

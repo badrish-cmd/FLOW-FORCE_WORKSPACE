@@ -252,6 +252,15 @@ class WorkOrder(models.Model):
         return self.status in self.EDITABLE
 
     @property
+    def watermark(self):
+        """Big watermark on screen and on the PDF until the GM approves."""
+        if self.status in self.EDITABLE:
+            return "DRAFT"
+        if self.status == self.STATUS_IN_REVIEW:
+            return "PENDING APPROVAL"
+        return ""
+
+    @property
     def is_overdue(self):
         return bool(self.required_by and self.status in self.ACTIVE and self.required_by < timezone.localdate())
 

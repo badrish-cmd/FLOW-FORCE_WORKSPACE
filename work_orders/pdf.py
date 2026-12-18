@@ -78,12 +78,13 @@ class Box(Flowable):
 def _page(canvas, doc, wo):
     canvas.saveState()
     w, h = A4
-    if not wo.number:
-        canvas.setFont("Helvetica-Bold", 90)
-        canvas.setFillColor(colors.Color(0.93, 0.11, 0.14, alpha=0.10))
+    mark = wo.watermark
+    if mark:
+        canvas.setFont("Helvetica-Bold", 120 if mark == "DRAFT" else 64)
+        canvas.setFillColor(colors.Color(0.93, 0.11, 0.14, alpha=0.16))
         canvas.translate(w / 2, h / 2)
         canvas.rotate(40)
-        canvas.drawCentredString(0, 0, "DRAFT")
+        canvas.drawCentredString(0, -30, mark)
         canvas.rotate(-40)
         canvas.translate(-w / 2, -h / 2)
     canvas.setStrokeColor(LINE)

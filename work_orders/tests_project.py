@@ -859,3 +859,26 @@ class FfeWorkOrderTests(WOBase):
         self.assertEqual(pid_svc.pid_table("FFE").name, "LIST PID - PT FLOW FORCE ENGINEERING")
         self.assertEqual(pid_svc.pid_table("FFI").name, "LIST PID - PT FLOW FORCE INDONESIA")
         self.assertIsNotNone(pid_svc.load_pid("076", "FFE"))
+
+
+class DraftVisibilityAndWatermarkTests(WOBase):
+    def test_draft_and_pending_only_for_admin_gm_creator_with_watermark(self):
+        from .services import can_see, visible_qs
+        wo = self.create()
+        self.assertEqual(wo.watermark, "DRAFT")
+        for u in (self.spec, self.viewer):                     # Spec editor / viewer: not while draft
+            self.assertFalse(can_see(u, wo))
+            self.assertNotIn(wo, visible_qs(u))
+        self.assertTrue(can_see(self.creator, wo))
+        self.login(self.creator)
+        self.assertContains(self.client.get(reverse("work_orders:detail", args=[wo.id])), "wo-watermark")
+        r = self.client.get(reverse("work_orders:pdf", args=[wo.id]))
+        from pypdf import PdfReader
+        import io
+        self.assertIn("DRAFT", "".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages))
+        self.login(self.spec)
+        self.assertNotEqual(self.client.get(reverse("work_orders:detail", args=[wo.id])).status_code, 200)
+        self.issue(wo)
+        wo.refresh_from_db()
+        self.assertEqual(wo.watermark, "")
+        self.assertTrue(can_see(self.spec, wo))

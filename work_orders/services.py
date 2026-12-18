@@ -73,13 +73,22 @@ def sees_all(user):
     return level(user) is not None or can_approve(user)
 
 
+def sees_drafts(user):
+    """Drafts and work orders waiting for approval: only Admins, the GM (approvers) and Creators."""
+    return is_admin(user) or can_approve(user) or level(user) == WorkOrderAccess.LEVEL_CREATOR
+
+
+HIDDEN_UNTIL_APPROVED = WorkOrder.EDITABLE + (WorkOrder.STATUS_IN_REVIEW,)
+
+
 def is_assignee(user, wo):
     return wo.assignees.filter(pk=user.pk).exists()
 
 
 def can_see(user, wo):
-    hidden = WorkOrder.EDITABLE + (WorkOrder.STATUS_IN_REVIEW,)
-    return sees_all(user) or (wo.status not in hidden and is_assignee(user, wo))
+    if wo.status in HIDDEN_UNTIL_APPROVED:
+        return sees_drafts(user)
+    return sees_all(user) or is_assignee(user, wo)
 
 
 def can_use(user):
@@ -111,9 +120,11 @@ def can_close(user, wo):
 
 def visible_qs(user):
     qs = WorkOrder.objects.select_related("team", "created_by", "approved_by").prefetch_related("assignees")
-    if sees_all(user):
+    if sees_drafts(user):
         return qs
-    return qs.filter(assignees=user).exclude(status__in=WorkOrder.EDITABLE + (WorkOrder.STATUS_IN_REVIEW,)).distinct()
+    if sees_all(user):          # Viewers / Workers / Spec editors: everything once the GM has approved it
+        return qs.exclude(status__in=HIDDEN_UNTIL_APPROVED)
+    return qs.filter(assignees=user).exclude(status__in=HIDDEN_UNTIL_APPROVED).distinct()
 
 
 @transaction.atomic
