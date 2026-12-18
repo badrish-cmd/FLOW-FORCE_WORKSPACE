@@ -443,26 +443,45 @@ def my_enquiries(request, company="FFI"):
         return _forbid()
     today = timezone.localdate()
     qs = reports.enquiries_of(user, company)
-    view = request.GET.get("view", "action")
+    view = request.GET.get("view", "due")
     q = request.GET.get("q", "").strip()
+    sort, direction = request.GET.get("sort", ""), request.GET.get("dir", "asc")
     if q:
-        qs = qs.filter(Q(enquiry_no__icontains=q) | Q(customer_name__icontains=q))
+        qs = qs.filter(Q(enquiry_no__icontains=q) | Q(customer_name__icontains=q) | Q(deal_name__icontains=q))
     rows = []
-    for fu in qs.prefetch_related("entries").order_by("-crm_created", "-id"):
+    for fu in qs.prefetch_related("entries__created_by").order_by("-crm_created", "-id"):
         last = next(iter(fu.entries.all()), None)
         due = fu.is_open and fu.next_followup_date and fu.next_followup_date <= today
         stale = services.is_stale(fu, today)
         rows.append({"fu": fu, "last": last, "red": bool(due or stale), "due": due, "stale": stale})
-    counts = {"action": sum(1 for r in rows if r["red"]), "open": sum(1 for r in rows if r["fu"].is_open),
-              "all": len(rows)}
-    if view == "action":
-        rows = [r for r in rows if r["red"]]
-    elif view == "open":
-        rows = [r for r in rows if r["fu"].is_open]
-    rows.sort(key=lambda r: (not r["red"], not r["fu"].is_open, r["fu"].next_followup_date or today))
+    tests = {
+        "open": lambda r: r["fu"].is_open,
+        "due": lambda r: r["red"],
+        "noquote": lambda r: r["fu"].is_open and not r["fu"].quote_made,
+        "never": lambda r: r["fu"].is_open and r["fu"].followup_count == 0,
+        "WON": lambda r: r["fu"].status == SalesFollowup.STATUS_WON,
+        "LOST": lambda r: r["fu"].status == SalesFollowup.STATUS_LOST,
+        "all": lambda r: True,
+    }
+    cards = [("open", "Open", "text-slate-900"), ("due", "Due today / overdue", "text-red-600"),
+             ("noquote", "Quote not made", "text-orange-600"), ("never", "No follow-up yet", "text-amber-600"),
+             ("WON", "Won", "text-emerald-600"), ("LOST", "Lost", "text-slate-500"), ("all", "All", "text-blue-700")]
+    cards = [(k, label, sum(1 for r in rows if tests[k](r)), color) for k, label, color in cards]
+    rows = [r for r in rows if tests.get(view, tests["due"])(r)]
+    keys = {"enquiry": lambda r: (r["fu"].crm_created or today, r["fu"].enquiry_no),
+            "customer": lambda r: (r["fu"].customer_name or "").lower(),
+            "deal": lambda r: (r["fu"].deal_name or "").lower(),
+            "status": lambda r: r["fu"].get_status_display(),
+            "update": lambda r: r["last"].date if r["last"] else today.replace(year=2000)}
+    if sort in keys:
+        rows.sort(key=keys[sort], reverse=direction == "desc")
+    else:
+        rows.sort(key=lambda r: (not r["red"], not r["fu"].is_open, r["fu"].next_followup_date or today))
     return render(request, "sales_followup/my.html", _ctx(
         request, nav=f"my-{company}", company=company, company_name=COMPANY_NAMES.get(company, company),
-        rows=rows, counts=counts, view=view, q=q, person=user, people=people, tabs=tabs, stale_days=services.STALE_DAYS,
+        rows=rows, cards=cards, view=view, q=q, person=user, people=people, tabs=tabs, stale_days=services.STALE_DAYS,
+        sort=sort, direction=direction, base_qs="&".join(x for x in [f"view={view}", f"person={user.id}" if people else "",
+                                                                     f"q={q}" if q else ""] if x),
         chasing=user != request.user,
         chase_name=(user.full_name or user.email) if user != request.user else "",
         chase_chips=[user.full_name or user.email] if user != request.user else [],
@@ -505,3 +524,26 @@ def weekly_report(request):
     return render(request, "sales_followup/weekly.html", _ctx(
         request, nav="weekly", start=start, end=end, people=people, companies=reports.COMPANIES,
         prev_week=start - timedelta(days=7), next_week=start + timedelta(days=7)))
+
+
+@login_required
+@require_POST
+def new_enquiry(request, company="FFI"):
+    """A sales person (own page) or an admin (on a sales person's page) adds an enquiry missing from the CRM."""
+    owner = request.user
+    if services.sees_all(request.user):
+        pid = request.POST.get("person", "")
+        if pid.isdigit():
+            owner = get_object_or_404(User, pk=int(pid))
+    elif not services.is_sales_person(request.user):
+        return _forbid()
+    url = reverse("sales_followup:my_ffe" if company == "FFE" else "sales_followup:my")
+    if owner != request.user:
+        url += f"?person={owner.id}"
+    try:
+        fu = services.add_enquiry(company, request.POST, owner, _entry_data(request.POST), request.user)
+    except services.FollowupError as e:
+        messages.error(request, str(e))
+    else:
+        messages.success(request, f"{fu.enquiry_no} added with its first follow-up.")
+    return redirect(url)

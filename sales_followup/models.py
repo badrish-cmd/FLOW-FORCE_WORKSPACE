@@ -111,6 +111,8 @@ class SalesFollowup(models.Model):
     zoho_deleted = models.BooleanField(default=False, help_text="The quotation was deleted in Zoho Books")
     approved_at = models.DateTimeField(null=True, blank=True)
 
+    # added by hand on My Enquiries (missing in the CRM); merged when the deal shows up in Zoho CRM
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_WAITING, db_index=True)
     next_followup_date = models.DateField(null=True, blank=True, db_index=True)
     last_followup_date = models.DateField(null=True, blank=True)

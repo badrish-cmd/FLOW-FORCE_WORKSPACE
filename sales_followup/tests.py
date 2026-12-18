@@ -617,3 +617,49 @@ class SharedDealsTests(SalesPersonTests):
         self.assertContains(r, "Follow up with ADHIKA")
         self.assertNotContains(r, '<select name="person"')
         self.assertContains(r, 'value="ADHIKA"')                       # spoke to pre-filled
+
+
+class NewEnquiryTests(SalesPersonTests):
+    test_existing_quote_row_adopted_with_its_followups = None
+
+    def test_cards_deal_name_and_sort(self):
+        self.client.force_login(self.eva)
+        r = self.client.get(reverse("sales_followup:my") + "?view=all&sort=customer&dir=asc")
+        self.assertEqual([c[0] for c in r.context["cards"]], ["open", "due", "noquote", "never", "WON", "LOST", "all"])
+        self.assertContains(r, "Deal name")
+        names = [x["fu"].customer_name.lower() for x in r.context["rows"]]
+        self.assertEqual(names, sorted(names))
+
+    def test_sales_person_adds_missing_enquiry_then_crm_merges(self):
+        self.client.force_login(self.eva)
+        today = timezone.localdate()
+        r = self.client.post(reverse("sales_followup:new"), {
+            "enquiry_no": "enq/2026/12/2999", "customer_name": "PT New Customer", "deal_name": "Rotary valve",
+            "contacted": "Pak Andi", "update_text": "Sent catalogue", "status": "REVIEWING",
+            "next_date": (today + timedelta(days=2)).isoformat()})
+        fu = SalesFollowup.objects.get(enquiry_no="ENQ/2026/12/2999")
+        self.assertEqual(fu.owner_name, "Eva Krisda")
+        self.assertEqual(fu.followup_count, 1)
+        self.assertIn(fu, services.enquiries_of(self.eva, "FFI"))
+        # duplicate refused
+        self.client.post(reverse("sales_followup:new"), {"enquiry_no": "ENQ/2026/12/2999", "customer_name": "x",
+                                                         "deal_name": "y", "contacted": "a", "update_text": "b",
+                                                         "status": "LOST"})
+        self.assertEqual(SalesFollowup.objects.filter(enquiry_no="ENQ/2026/12/2999").count(), 1)
+        # the deal shows up in the CRM: merged, follow-ups kept
+        from .tests import _deal
+        self.deals.append(_deal(9, "ENQ/2026/12/2999"))
+        self.pull()
+        fu.refresh_from_db()
+        self.assertEqual(SalesFollowup.objects.filter(enquiry_no="ENQ/2026/12/2999").count(), 1)
+        self.assertTrue(fu.crm_id)
+        self.assertEqual(fu.followup_count, 1)
+
+    def test_admin_adds_for_a_sales_person(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("sales_followup:new"), {
+            "person": self.adhika.id, "enquiry_no": "ENQ/2026/12/3001", "customer_name": "PT A", "deal_name": "B",
+            "contacted": "ADHIKA", "update_text": "asked status", "status": "LOST"})
+        fu = SalesFollowup.objects.get(enquiry_no="ENQ/2026/12/3001")
+        self.assertEqual(fu.owner_name, "Marketing")
+        self.assertEqual(fu.added_by, self.admin)

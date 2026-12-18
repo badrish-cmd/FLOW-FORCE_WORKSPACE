@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}My Enquiries {{ company }} - Sales Follow-up{% endblock %}
 {% block content %}
-<div class="mx-auto max-w-[1200px]" x-data="{ open: null }">
+<div class="mx-auto max-w-[1300px]" x-data="{ open: null, adding: false }">
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
             <h1 class="text-2xl font-bold text-gray-900">{% if sf_sees_all %}Sales person{% else %}My Enquiries{% endif %} · {{ company }} <span class="text-base font-semibold text-slate-500">{{ company_name }}</span></h1>
@@ -21,21 +21,39 @@
     {% endif %}
     {% if messages %}{% for m in messages %}<div class="mb-3 rounded-lg border px-4 py-2 text-sm {% if m.tags == 'error' %}border-rose-200 bg-rose-50 text-rose-700{% else %}border-emerald-200 bg-emerald-50 text-emerald-700{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
 
-    <div class="mb-3 flex flex-wrap items-center gap-2 text-sm">
-        <a href="?view=action{% if people %}&person={{ person.id }}{% endif %}" class="rounded-full px-3 py-1 font-semibold {% if view == 'action' %}bg-rose-600 text-white{% else %}border border-rose-200 bg-white text-rose-700{% endif %}">Needs follow-up ({{ counts.action }})</a>
-        <a href="?view=open{% if people %}&person={{ person.id }}{% endif %}" class="rounded-full px-3 py-1 font-semibold {% if view == 'open' %}bg-slate-800 text-white{% else %}border border-slate-200 bg-white text-slate-700{% endif %}">Open ({{ counts.open }})</a>
-        <a href="?view=all{% if people %}&person={{ person.id }}{% endif %}" class="rounded-full px-3 py-1 font-semibold {% if view == 'all' %}bg-slate-800 text-white{% else %}border border-slate-200 bg-white text-slate-700{% endif %}">All ({{ counts.all }})</a>
+    <div class="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+        {% for key, label, n, color in cards %}
+        <a href="?view={{ key }}{% if people %}&person={{ person.id }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}" class="rounded-xl border bg-white p-3 shadow-sm transition hover:shadow {% if view == key %}border-blue-500 ring-2 ring-blue-200{% else %}border-slate-200{% endif %}">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{{ label }}</div>
+            <div class="text-2xl font-bold {{ color }}">{{ n }}</div>
+        </a>
+        {% endfor %}
+    </div>
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+        <button type="button" @click="adding = !adding" class="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"><i class="fas fa-plus mr-1"></i>New enquiry</button>
+        <span class="text-xs text-slate-500">Missing in the CRM? Add it here with its first follow-up. When it appears in Zoho CRM it is merged automatically.</span>
         <form method="get" class="ml-auto flex gap-2">
             <input type="hidden" name="view" value="{{ view }}">{% if people %}<input type="hidden" name="person" value="{{ person.id }}">{% endif %}
-            <input name="q" value="{{ q }}" placeholder="Search enquiry no. / customer" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+            <input name="q" value="{{ q }}" placeholder="Search enquiry no. / customer / deal" class="w-64 rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
             <button class="rounded-lg bg-slate-800 px-3 py-1.5 text-sm font-semibold text-white">Search</button>
         </form>
     </div>
+    <form x-show="adding" x-cloak method="post" action="{% if company == 'FFE' %}{% url 'sales_followup:new_ffe' %}{% else %}{% url 'sales_followup:new' %}{% endif %}" class="mb-4 rounded-xl border border-emerald-200 bg-white p-4 shadow-sm">
+        {% csrf_token %}{% if people %}<input type="hidden" name="person" value="{{ person.id }}">{% endif %}
+        <div class="mb-3 text-sm font-semibold text-slate-800">New enquiry · {{ company }}{% if chasing %} · for {{ person.full_name|default:person.email }}{% endif %} <span class="font-normal text-slate-400">(first follow-up date: today)</span></div>
+        <div class="mb-3 grid gap-3 md:grid-cols-3">
+            <div><label class="mb-1 block text-xs font-semibold text-slate-600">Enquiry no. <span class="text-rose-500">*</span></label><input name="enquiry_no" required placeholder="ENQ/2026/12/2850" pattern="\s*[Ee][Nn][Qq].*" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></div>
+            <div><label class="mb-1 block text-xs font-semibold text-slate-600">Customer name <span class="text-rose-500">*</span></label><input name="customer_name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></div>
+            <div><label class="mb-1 block text-xs font-semibold text-slate-600">Deal name <span class="text-rose-500">*</span></label><input name="deal_name" required placeholder="e.g. Spare parts homogeniser" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></div>
+        </div>
+        {% with fu=None e_contacted=chase_name e_status="" e_next=None e_update="" chips=chase_chips %}{% include 'sales_followup/_entry_fields.html' %}{% endwith %}
+        <div class="mt-3 flex gap-2"><button class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Add enquiry</button><button type="button" @click="adding = false" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600">Cancel</button></div>
+    </form>
 
     <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         <table class="min-w-full divide-y divide-slate-200 text-sm">
             <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <tr><th class="px-4 py-3">Enquiry no.</th><th class="px-4 py-3">Customer</th><th class="px-4 py-3">Update</th><th class="px-4 py-3">Status</th><th class="px-4 py-3"></th></tr>
+                <tr><th class="px-4 py-3"><a href="?{{ base_qs }}&sort=enquiry&dir={% if sort == 'enquiry' and direction == 'asc' %}desc{% else %}asc{% endif %}" class="hover:text-slate-800">Enquiry no. <i class="fas {% if sort == 'enquiry' %}{% if direction == 'asc' %}fa-sort-up{% else %}fa-sort-down{% endif %} text-blue-600{% else %}fa-sort text-slate-300{% endif %}"></i></a></th><th class="px-4 py-3"><a href="?{{ base_qs }}&sort=customer&dir={% if sort == 'customer' and direction == 'asc' %}desc{% else %}asc{% endif %}" class="hover:text-slate-800">Customer <i class="fas {% if sort == 'customer' %}{% if direction == 'asc' %}fa-sort-up{% else %}fa-sort-down{% endif %} text-blue-600{% else %}fa-sort text-slate-300{% endif %}"></i></a></th><th class="px-4 py-3"><a href="?{{ base_qs }}&sort=deal&dir={% if sort == 'deal' and direction == 'asc' %}desc{% else %}asc{% endif %}" class="hover:text-slate-800">Deal name <i class="fas {% if sort == 'deal' %}{% if direction == 'asc' %}fa-sort-up{% else %}fa-sort-down{% endif %} text-blue-600{% else %}fa-sort text-slate-300{% endif %}"></i></a></th><th class="px-4 py-3"><a href="?{{ base_qs }}&sort=update&dir={% if sort == 'update' and direction == 'asc' %}desc{% else %}asc{% endif %}" class="hover:text-slate-800">Update <i class="fas {% if sort == 'update' %}{% if direction == 'asc' %}fa-sort-up{% else %}fa-sort-down{% endif %} text-blue-600{% else %}fa-sort text-slate-300{% endif %}"></i></a></th><th class="px-4 py-3"><a href="?{{ base_qs }}&sort=status&dir={% if sort == 'status' and direction == 'asc' %}desc{% else %}asc{% endif %}" class="hover:text-slate-800">Status <i class="fas {% if sort == 'status' %}{% if direction == 'asc' %}fa-sort-up{% else %}fa-sort-down{% endif %} text-blue-600{% else %}fa-sort text-slate-300{% endif %}"></i></a></th><th class="px-4 py-3"></th></tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
                 {% for r in rows %}
@@ -43,12 +61,13 @@
                     <td class="whitespace-nowrap px-4 py-3"><a href="{% url 'sales_followup:detail' r.fu.id %}" class="font-semibold {% if r.red %}text-rose-700{% else %}text-slate-900{% endif %} hover:underline">{{ r.fu.enquiry_no }}</a>
                         {% if r.red %}<div class="text-[11px] font-semibold text-rose-600">{% if r.due %}{% if r.fu.next_followup_date < today %}Overdue{% else %}Due today{% endif %}{% else %}No follow-up {{ stale_days }}+ days{% endif %}</div>{% endif %}</td>
                     <td class="max-w-[280px] px-4 py-3 font-semibold text-slate-800">{{ r.fu.customer_name|default:"—" }}</td>
+                    <td class="max-w-[240px] px-4 py-3 text-slate-600">{{ r.fu.deal_name|default:"—" }}{% if r.fu.added_by_id and not r.fu.crm_id %}<div class="text-[11px] text-emerald-600">Added by hand</div>{% endif %}</td>
                     <td class="max-w-[420px] px-4 py-3 text-slate-600">{% if r.last %}{{ r.last.update_text|truncatechars:160|default:"—" }}<div class="text-[11px] text-slate-400">{{ r.last.date|date:"M j" }} · by {{ r.last.created_by.full_name|default:r.last.created_by.email|default:"—" }}{% if r.last.source == 'TABLE' %} (own sales table){% endif %}{% if r.fu.owner_name and r.fu.owner_name not in owners %} · CRM owner: {{ r.fu.owner_name }}{% endif %}</div>{% else %}<span class="text-slate-400">No follow-up yet</span>{% endif %}</td>
                     <td class="px-4 py-3">{% include 'sales_followup/_status.html' with status=r.fu.status %}</td>
                     <td class="whitespace-nowrap px-4 py-3 text-right">{% if r.fu.status != 'CANCELLED' %}<button type="button" @click="open = {{ r.fu.id }}" class="rounded-lg {% if chasing %}bg-amber-500 hover:bg-amber-600{% else %}bg-blue-600 hover:bg-blue-700{% endif %} px-3 py-1.5 text-xs font-semibold text-white">{% if chasing %}<i class="fas fa-user-clock mr-1"></i>Follow up with {{ person.full_name|default:person.email }}{% else %}<i class="fas fa-pen mr-1"></i>Log{% endif %}</button>{% endif %}</td>
                 </tr>
                 {% if r.fu.status != 'CANCELLED' %}
-                <tr x-show="open === {{ r.fu.id }}" x-cloak class="bg-blue-50/40"><td colspan="5" class="px-4 py-4">
+                <tr x-show="open === {{ r.fu.id }}" x-cloak class="bg-blue-50/40"><td colspan="6" class="px-4 py-4">
                     <form method="post" action="{% url 'sales_followup:log' r.fu.id %}" class="rounded-xl border border-blue-200 bg-white p-4">
                         {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
                         <div class="mb-2 text-sm font-semibold text-slate-800">{% if chasing %}Follow up with {{ person.full_name|default:person.email }}{% else %}Log follow-up{% endif %} · {{ r.fu.enquiry_no }} · {{ r.fu.customer_name }} <span class="font-normal text-slate-400">(date: today, {{ today|date:"M j, Y" }})</span></div>
@@ -58,7 +77,7 @@
                 </td></tr>
                 {% endif %}
                 {% empty %}
-                <tr><td colspan="5" class="px-4 py-12 text-center text-slate-500">{% if view == 'action' %}<i class="fas fa-check-circle mb-2 block text-3xl text-emerald-400"></i>Nothing needs a follow-up right now.{% elif not owners %}No CRM deal owner is linked to this login yet. Please ask an admin (Sales Follow-up › Team Access › CRM deal owners).{% else %}No enquiries.{% endif %}</td></tr>
+                <tr><td colspan="6" class="px-4 py-12 text-center text-slate-500">{% if view == 'due' %}<i class="fas fa-check-circle mb-2 block text-3xl text-emerald-400"></i>Nothing needs a follow-up right now.{% elif not owners %}No CRM deal owner is linked to this login yet. Please ask an admin (Sales Follow-up › Team Access › CRM deal owners).{% else %}No enquiries.{% endif %}</td></tr>
                 {% endfor %}
             </tbody>
         </table>

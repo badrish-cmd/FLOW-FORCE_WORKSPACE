@@ -307,6 +307,29 @@ def _clean(data):
 
 
 @transaction.atomic
+def add_enquiry(company, data, owner, entry, user):
+    """A sales person adds an enquiry missing from the CRM (with its first follow-up). When the deal appears in
+    Zoho CRM later, the daily pull merges into this row by enquiry no. and keeps the follow-ups."""
+    from .activity import norm_enq
+    enq = norm_enq(data.get("enquiry_no"))
+    if not enq:
+        raise FollowupError("Enquiry no. must look like ENQ/2026/12/2850.")
+    customer, deal = (data.get("customer_name") or "").strip(), (data.get("deal_name") or "").strip()
+    if not customer or not deal:
+        raise FollowupError("Please fill in the customer name and the deal name.")
+    if SalesFollowup.objects.filter(company=company, enquiry_no__iexact=enq).exists():
+        raise FollowupError(f"{enq} is already in Sales Follow-up {company} - search for it and log there.")
+    names = owned_names(owner, company)
+    fu = SalesFollowup.objects.create(
+        company=company, enquiry_no=enq, customer_name=customer[:255], deal_name=deal[:255],
+        owner_name=(names[0] if names else (owner.full_name or owner.email))[:120], owner_email=owner.email or "",
+        crm_created=timezone.localdate(), status=SalesFollowup.STATUS_WAITING, added_by=user)
+    log(fu, "Enquiry added by hand (not in Zoho CRM yet)", user)
+    add_entry(fu, entry, user)
+    return fu
+
+
+@transaction.atomic
 def add_entry(fu, data, user):
     if fu.status == SalesFollowup.STATUS_CANCELLED:
         raise FollowupError("This follow-up is cancelled - no follow-up needed.")
