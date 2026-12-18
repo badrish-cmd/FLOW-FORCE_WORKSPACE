@@ -499,6 +499,12 @@ class SalesPersonTests(CrmDealsTests):
         to_eva = [m for m in mail.outbox if m.to == ["sales@flow-force.com"]]
         self.assertEqual(len(to_eva), 1)
         self.assertIn("ENQ/2026/11/2803", to_eva[0].alternatives[0][0])
+        # enquiries older than 3 months are not in the mail (still on the page)
+        SalesFollowup.objects.filter(pk=fu.pk).update(crm_created=timezone.localdate() - timedelta(days=120))
+        mail.outbox.clear()
+        reports.send_daily_reminders()
+        self.assertFalse(any("ENQ/2026/11/2803" in m.alternatives[0][0] for m in mail.outbox))
+        SalesFollowup.objects.filter(pk=fu.pk).update(crm_created=timezone.localdate() - timedelta(days=5))
         # Lost stops the reminders
         services.add_entry(fu, {"contacted": "x", "update_text": "no budget", "status": "LOST"}, self.eva)
         fu.refresh_from_db()

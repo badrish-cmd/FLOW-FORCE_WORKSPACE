@@ -72,7 +72,9 @@ def send_daily_reminders(today=None):
         for company in COMPANIES:
             if company not in companies:
                 continue
-            items = needs_action(enquiries_of(user, company), today)
+            recent = enquiries_of(user, company).filter(        # older backlog stays on the page only
+                crm_created__gte=today - timedelta(days=getattr(settings, "SALES_REMINDER_MAX_AGE_DAYS", 90)))
+            items = needs_action(recent, today)
             if items:
                 total += len(items)
                 blocks.append((company, items))
@@ -100,7 +102,8 @@ def send_daily_reminders(today=None):
                 f'Flow-Force Workspace (Sales Follow-up &rsaquo; My Enquiries &rsaquo; <b>Log</b>).</p>'
                 + "".join(rows_html) +
                 '<p style="color:#64748b;font-size:12px;margin-top:18px">Sent automatically every working day at '
-                '8:00 AM. Enquiries marked Won or Lost are no longer included.</p></div>')
+                '8:00 AM. Only enquiries from the last 3 months are listed here; older open ones are on the '
+                'My Enquiries page. Enquiries marked Won or Lost are no longer included.</p></div>')
         text = f"Dear {name},\n\nPlease follow up these enquiries today and log them in Workspace:\n\n" + \
                "\n".join(rows_text) + f"\n\n{_site('/sales-followup/my/')}"
         try:
